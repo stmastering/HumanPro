@@ -14,11 +14,11 @@ def soften_image(
     progress: Callable[[int, int], None] | None = None,
     mask: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Apply a globally aligned multiscale edge-aware filter and tile its output.
+    """Apply a globally aligned multiscale filter and render its output in tiles.
 
-    The image pyramid is built once in document coordinates. Tiles are used only
-    for detail reconstruction and masked output, never for independent resizing;
-    changing tile_size therefore cannot change the filter's sampling grid.
+    The pyramid is built once in document coordinates. Tiles never downsample
+    independently: they only upsample globally aligned base pixels, restore fine
+    detail and blend the result. Thus tile_size cannot alter the sampling grid.
     """
     if image is None or image.size == 0:
         raise ValueError("image must be a non-empty array")
@@ -40,8 +40,7 @@ def soften_image(
     rows = (height + tile_size - 1) // tile_size
     total = rows * columns
 
-    # Build a single image-wide pyramid. Independent per-tile downsampling changes
-    # pixel phase and scale at tile boundaries, which cannot be fixed by a halo.
+    # Global half/quarter pyramid: one sampling grid for the whole document.
     half_size = (max(1, width // 2), max(1, height // 2))
     quarter_size = (max(1, half_size[0] // 2), max(1, half_size[1] // 2))
     half = cv2.resize(image, half_size, interpolation=cv2.INTER_AREA)
@@ -50,36 +49,50 @@ def soften_image(
     qbase = cv2.bilateralFilter(quarter, 0, sigma_color, 7.0 + amount * 0.10)
     hbase = cv2.bilateralFilter(half, 0, sigma_color * 0.72, 5.0 + amount * 0.07)
     q_up = cv2.resize(qbase, half_size, interpolation=cv2.INTER_CUBIC)
-    h_float = half.astype(np.float32)
-    h_detail = h_float - cv2.GaussianBlur(h_float, (0, 0), 1.15)
-    h_mix = (
-        hbase.astype(np.float32) * 0.68
-        + q_up.astype(np.float32) * 0.32
-        + h_detail * 0.55
-    )
-    half_base = np.clip(h_mix, 0, 255).astype(np.uint8)
-    base = cv2.resize(
-        half_base, (width, height), interpolation=cv2.INTER_CUBIC
-    )
 
-    # Reintroduce fine texture locally. A 6 px halo covers the Gaussian support,
-    # while the base itself is already globally aligned and needs no tile halo.
+    # Signed 16-bit detail avoids several full-sized float32 intermediates.
+    half_signed = half.astype(np.int16)
+    half_blur = cv2.GaussianBlur(half_signed, (0, 0), 1.15)
+    h_detail = cv2.subtract(half_signed, half_blur)
+    base_mix = cv2.addWeighted(hbase, 0.68, q_up, 0.32, 0, dtype=cv2.CV_16S)
+    h_mix = cv2.addWeighted(base_mix, 1.0, h_detail, 0.55, 0, dtype=cv2.CV_32F)
+    half_base = np.clip(h_mix, 0, 255).astype(np.uint8)
+    del half, quarter, qbase, hbase, q_up, half_signed, half_blur
+    del h_detail, base_mix, h_mix
+
+    # Upsample the same global base coordinates per output tile. remap's source
+    # coordinates use OpenCV resize's pixel-centre convention and replicated
+    # image-edge samples; no tile-local resize or seam-dependent filter exists.
     halo = 6
     keep = 0.62 + 0.25 * (1.0 - amount / 100.0)
     result = np.empty_like(image)
     completed = 0
+    base_height, base_width = half_base.shape[:2]
     for y0 in range(0, height, tile_size):
         y1 = min(y0 + tile_size, height)
         sy0, sy1 = max(0, y0 - halo), min(height, y1 + halo)
+        ys = ((np.arange(y0, y1, dtype=np.float32) + 0.5)
+              * (base_height / height) - 0.5)
         for x0 in range(0, width, tile_size):
             x1 = min(x0 + tile_size, width)
             sx0, sx1 = max(0, x0 - halo), min(width, x1 + halo)
+            xs = ((np.arange(x0, x1, dtype=np.float32) + 0.5)
+                  * (base_width / width) - 0.5)
+            map_x = np.broadcast_to(xs[None, :], (y1 - y0, x1 - x0)).copy()
+            map_y = np.broadcast_to(ys[:, None], (y1 - y0, x1 - x0)).copy()
+            base_tile = cv2.remap(
+                half_base, map_x, map_y, cv2.INTER_CUBIC,
+                borderMode=cv2.BORDER_REPLICATE,
+            )
+
             source = image[sy0:sy1, sx0:sx1].astype(np.float32)
             fine = source - cv2.GaussianBlur(source, (0, 0), 1.35)
-            core = base[y0:y1, x0:x1].astype(np.float32) + fine[
+            fine_core = fine[
                 y0 - sy0:y1 - sy0, x0 - sx0:x1 - sx0
-            ] * keep
-            smooth = np.clip(core, 0, 255).astype(np.uint8)
+            ]
+            smooth = np.clip(
+                base_tile.astype(np.float32) + fine_core * keep, 0, 255
+            ).astype(np.uint8)
             if mask is None:
                 result[y0:y1, x0:x1] = smooth
             else:
