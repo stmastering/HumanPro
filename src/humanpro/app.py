@@ -51,14 +51,23 @@ def prepare_mask(image: np.ndarray, masker: FaceMasker,
                  segmenter: LiteRTPersonSegmenter | None) -> np.ndarray:
     height, width = image.shape[:2]
     scale = min(1.0, 1280.0 / max(width, height))
-    if scale < 1.0:
-        proxy = cv2.resize(
+    proxy = (
+        cv2.resize(
             image, (round(width * scale), round(height * scale)),
             interpolation=cv2.INTER_AREA,
         )
+        if scale < 1.0 else image
+    )
+    try:
         mask = build_portrait_mask(proxy, masker, segmenter)
-        return cv2.resize(mask, (width, height), interpolation=cv2.INTER_LINEAR)
-    return build_portrait_mask(image, masker, segmenter)
+    except (RuntimeError, ValueError, cv2.error):
+        if segmenter is None:
+            raise
+        # A broken optional person segmenter must not disable face retouch.
+        mask = build_portrait_mask(proxy, masker, None)
+    if proxy is image:
+        return mask
+    return cv2.resize(mask, (width, height), interpolation=cv2.INTER_LINEAR)
 
 
 class ZoomableImageLabel(QLabel):
@@ -265,10 +274,12 @@ class PreviewWorker(QThread):
                 # Face retouch must remain available when this optional model fails.
                 segmenter = None
             mask = prepare_mask(self.image, masker, segmenter)
-            person_mask = (
-                prepare_person_mask(self.image, segmenter)
-                if segmenter is not None else None
-            )
+            person_mask = None
+            if segmenter is not None:
+                try:
+                    person_mask = prepare_person_mask(self.image, segmenter)
+                except (RuntimeError, ValueError, cv2.error):
+                    person_mask = None
             if self._cancel_requested:
                 return
             smooth = soften_image(self.image, 100)
