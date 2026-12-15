@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 def thumbnail_tile_size(width: int, height: int) -> QSize:
     """Fixed filmstrip card size; the image itself keeps its original aspect ratio."""
-    return QSize(166, 108)
+    return QSize(166, 124)
 
 
 
