@@ -154,6 +154,34 @@ class ZoomableImageLabel(QLabel):
             return
         super().mouseReleaseEvent(event)
 
+class PreviewWorker(QThread):
+    completed = Signal(int, object, object)
+    failed = Signal(int, str)
+
+    def __init__(self, image: np.ndarray, model_path: Path | None, generation: int) -> None:
+        super().__init__()
+        self.image = image
+        self.model_path = model_path
+        self.generation = generation
+
+    def run(self) -> None:
+        masker = None
+        try:
+            masker = FaceMasker()
+            segmenter = (
+                LiteRTPersonSegmenter(self.model_path)
+                if self.model_path is not None and self.model_path.is_file()
+                else None
+            )
+            mask = prepare_mask(self.image, masker, segmenter)
+            smooth = soften_image(self.image, 100)
+            self.completed.emit(self.generation, mask, smooth)
+        except (RuntimeError, OSError, ValueError, cv2.error) as exc:
+            self.failed.emit(self.generation, str(exc))
+        finally:
+            if masker is not None:
+                masker.close()
+
 class BatchWorker(QThread):
     progress = Signal(int, int, str)
     finished_ok = Signal(int, int, str)
@@ -226,6 +254,8 @@ class HumanProWindow(QMainWindow):
         self.batch_files: list[Path] = []
         self.output_dir: Path | None = None
         self.worker: BatchWorker | None = None
+        self.preview_workers: list[PreviewWorker] = []
+        self.preview_generation = 0
         self.face_masker: FaceMasker | None = None
         self.segmenter: LiteRTPersonSegmenter | None = None
         self.model_path = model_directory() / (
@@ -401,22 +431,42 @@ class HumanProWindow(QMainWindow):
         self.export_button.setEnabled(True)
         self.compare_button.setEnabled(False)
         self.mask_button.setEnabled(False)
-        try:
-            self._ensure_ai()
-            self.preview_mask = prepare_mask(
-                self.preview_original, self.face_masker, self.segmenter
-            )
-            self.preview_smooth = soften_image(self.preview_original, 100)
-            self.render()
-        except (RuntimeError, OSError, ValueError, cv2.error) as exc:
-            QMessageBox.warning(self, "HumanPro", f"Не удалось обработать фото: {exc}")
+        self.preview_generation += 1
+        generation = self.preview_generation
+        self.status.setText(
+            f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
+        )
+        self.preview_worker = PreviewWorker(
+            self.preview_original.copy(),
+            self.model_path if self.model_path.is_file() else None,
+            generation,
+        )
+        self.preview_workers.append(self.preview_worker)
+        self.preview_worker.completed.connect(self._preview_ready)
+        self.preview_worker.failed.connect(self._preview_failed)
+        self.preview_worker.finished.connect(self._cleanup_preview_workers)
+        self.preview_worker.start()
+
+    def _preview_ready(self, generation: int, mask: np.ndarray, smooth: np.ndarray) -> None:
+        if generation != self.preview_generation:
             return
+        self.preview_mask = mask
+        self.preview_smooth = smooth
         self.compare_button.setEnabled(True)
         self.mask_button.setEnabled(True)
-        self.status.setText(
-            f"{width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
-        )
+        self.render()
+        if not np.any(mask):
+            self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
+        else:
+            self.status.setText(f"Готово • {self.image_path.name if self.image_path else ''}")
 
+    def _preview_failed(self, generation: int, message: str) -> None:
+        if generation == self.preview_generation:
+            self.status.setText(f"Ошибка анализа: {message}")
+            QMessageBox.warning(self, "HumanPro", message)
+
+    def _cleanup_preview_workers(self) -> None:
+        self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
     def choose_output_dir(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Папка экспорта")
         if folder:
@@ -596,6 +646,9 @@ class HumanProWindow(QMainWindow):
         if self.worker is not None and self.worker.isRunning():
             self.worker.cancel()
             self.worker.wait()
+        for preview_worker in self.preview_workers:
+            if preview_worker.isRunning():
+                preview_worker.wait()
         if self.face_masker is not None:
             self.face_masker.close()
         event.accept()
