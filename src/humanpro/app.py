@@ -511,25 +511,22 @@ class HumanProWindow(QMainWindow):
         top.addWidget(self.compare_button)
         top.addWidget(self.export_button)
 
-        side = QVBoxLayout()
-        side.addWidget(self.body_toggle)
-        side.addWidget(QLabel("Интенсивность"))
-        side.addWidget(self.body_strength)
-        side.addWidget(self.lock_background)
-        body_buttons = QHBoxLayout()
-        body_buttons.addWidget(self.body_undo_button)
-        body_buttons.addWidget(self.body_clear_button)
-        side.addLayout(body_buttons)
+        # Keep the editing canvas full-width. Advanced Body Reshape controls
+        # remain disabled/hidden until that feature is ready for release.
+        for control in (
+            self.body_toggle, self.body_strength, self.lock_background,
+            self.body_undo_button, self.body_clear_button,
+        ):
+            control.hide()
+
         queue_buttons = QHBoxLayout()
         queue_buttons.addWidget(self.output_button)
         queue_buttons.addWidget(self.run_button)
-        side.addLayout(queue_buttons)
+        top.addWidget(self.output_button)
+        top.addWidget(self.run_button)
 
         center = QHBoxLayout()
         center.addWidget(self.preview, 1)
-        side_widget = QWidget()
-        side_widget.setLayout(side)
-        center.addWidget(side_widget)
 
         layout = QVBoxLayout()
         layout.addLayout(top)

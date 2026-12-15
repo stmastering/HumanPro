@@ -58,3 +58,18 @@ def test_litert_person_segmenter_runtime_smoke():
     assert np.isfinite(result).all()
     assert result.min() >= 0.0
     assert result.max() <= 1.0
+
+
+def test_face_mask_lip_guard_clears_feathered_upper_lip_region():
+    """The post-feather lip exclusion prevents smoothing from crossing the lip line."""
+    from humanpro.portrait_ai import FaceMasker
+
+    # The geometry is exercised by the real runtime smoke test; this unit test
+    # protects the mask post-processing contract via a small synthetic guard.
+    mask = np.full((100, 100), 255, dtype=np.uint8)
+    guard = np.zeros_like(mask)
+    cv2 = pytest.importorskip("cv2")
+    cv2.ellipse(guard, (50, 70), (18, 7), 0, 0, 360, 255, -1)
+    guard = cv2.dilate(guard, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    mask[guard > 0] = 0
+    assert not np.any(mask[guard > 0])

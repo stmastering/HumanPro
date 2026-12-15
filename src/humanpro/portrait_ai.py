@@ -160,7 +160,29 @@ class FaceMasker:
         if scale < 1.0:
             mask = cv2.resize(mask, (width, height), interpolation=cv2.INTER_LINEAR)
         feather = max(3, round(min(width, height) * 0.006) | 1)
-        return cv2.GaussianBlur(mask, (feather, feather), 0)
+        mask = cv2.GaussianBlur(mask, (feather, feather), 0)
+
+        # Feathering can spill the face mask back across the vermilion border.
+        # Re-apply a dilated lip exclusion afterwards to protect both lips and
+        # the narrow skin strip immediately above the upper lip.
+        lip_guard = np.zeros_like(mask)
+        for face in result.face_landmarks:
+            points = np.array(
+                [(int(face[i].x * w), int(face[i].y * h)) for i in self._LIPS],
+                dtype=np.int32,
+            )
+            cv2.fillPoly(lip_guard, [cv2.convexHull(points)], 255)
+        guard_width = max(3, round(min(width, height) * 0.012) | 1)
+        guard_kernel = cv2.getStructuringElement(
+            cv2.MORPH_ELLIPSE, (guard_width, guard_width)
+        )
+        lip_guard = cv2.dilate(lip_guard, guard_kernel)
+        if scale < 1.0:
+            lip_guard = cv2.resize(
+                lip_guard, (width, height), interpolation=cv2.INTER_NEAREST
+            )
+        mask[ lip_guard > 0 ] = 0
+        return mask
 
     def close(self) -> None:
         self._mesh.close()
