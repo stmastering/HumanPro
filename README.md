@@ -1,65 +1,49 @@
 # HumanPro
 
-HumanPro is an independent Windows desktop portrait editor and research project. It uses its own UI, processing pipeline, configuration and model adapters. It does not reuse FaceApp source code, assets, branding, model weights or proprietary implementation.
+HumanPro is an independent local-first Windows portrait editor and research project. It uses its own UI, processing pipeline, configuration and model adapters.
 
 ## Current MVP
-
-- Minimal dark graphite desktop interface.
-- Open and save common raster formats: PNG, JPEG, BMP, WebP and TIFF.
-- Multi-file batch queue, output-folder selection and sequential batch export.
-- Original-resolution export and reduced preview proxy.
-- Face-aware mask from MediaPipe Face Landmarker (face detection + 478 landmarks), with eye and lip exclusion zones.
+- Minimal dark desktop interface; raster import, before/after, zoom/pan, batch queue and export.
+- Face-aware mask from MediaPipe Face Landmarker (face detection + dense 478 landmarks).
 - LiteRT person segmentation; person mask is intersected with the face mask.
-- Mouse-wheel zoom, drag-to-pan, before/after preview and retouch-strength control.
-- Local processing; images are not uploaded.
+- Research analysis: multi-face landmarks, approximate pose, cheek-patch ITA estimate, geometric region masks, cached JSON/NPZ analysis and provenance sidecar.
+- Versioned JSON recipes with Natural, Glam and Studio parameter presets.
+- Local image processing; no photo upload.
 
-The current effect is masked OpenCV bilateral smoothing. It is not yet semantic skin parsing or neural inpainting: it does not distinguish every skin/hair/eyebrow region and does not claim to restore lost texture. Texture-preserving retouch and detailed skin maps are the next algorithm stage.
+The active retouch effect is masked OpenCV bilateral smoothing. The recipe schema is a non-destructive parameter format and is not yet a full renderer for all listed operations. The analysis/recipe CLI is a research tool; it does not claim that every operation is already wired to the GUI.
 
-## AI model setup
+## Runtime models in the Windows build
+The portable Windows build includes exactly two pinned Google MediaPipe model weights:
+- `face_landmarker.task` — face detection and 478 landmarks.
+- `selfie_segmenter.tflite` — person/background mask through LiteRT.
 
-**The Windows installer contains no model weights.** On the first explicit AI-model download or first photo analysis, HumanPro downloads two pinned Google MediaPipe assets over HTTPS into `%APPDATA%\\HumanPro\\models`:
+CI downloads these official assets and verifies SHA-256 before packaging. The app first checks its bundled model directory; source runs fall back to a verified per-user cache at `%APPDATA%\\HumanPro\\models`. Both models work offline after installation.
 
-- Face Landmarker task model — face detection and dense facial landmarks.
-- Selfie Segmenter LiteRT model — person/background mask.
+Separate BlazeFace, FSSD and face-contour files are not included because they duplicate the current Face Landmarker stage or are unused. The supplied `retouch.tflite` is quarantined until its model card, exact input/output tensor contract and license are verified. The Android `Fac.rar` contains Android `.so` native libraries and is not a Windows model pack.
 
-Each asset is checked against a pinned SHA-256 digest and file signature. Downloads use a temporary `.part` file and are atomically moved into the model cache only after verification. Once downloaded, the models work offline. The **Загрузить AI-модели** button performs this work in a background thread.
+## Research CLI
+After installing from source:
 
-The supplied `models_bundled.zip` is no longer required. Separate BlazeFace and FSSD files are redundant for the current pipeline; `contours.tfl` is superseded by Face Landmarker landmarks. `retouch.tflite` remains disabled until its model card, license, input/output tensor contract and inpainting behavior are independently verified. These unverified files are neither copied into the installer nor downloaded by HumanPro.
+```powershell
+humanpro-research models
+humanpro-research recipe init --preset natural -o out\\recipe.json
+humanpro-research recipe validate out\\recipe.json
+humanpro-research analyze photo.jpg -o out\\photo.analysis.json
+humanpro-research info
+```
 
-LiteRT runs locally on the CPU in this stage. See `models/manifest.yaml` for source URLs, licenses, hashes and activation status.
+Analysis writes JSON, facial region masks to a compressed NPZ cache, and a `.provenance.json` sidecar. Cache keys include source-image hash, analyzer version, model hash, face count and proxy size. If the mask cache is missing, analysis is recomputed rather than returning an incomplete cache hit.
 
-## Run from source (Windows)
+## Build and tests
 
 ```powershell
 py -3.11 -m venv .venv
 .\\.venv\\Scripts\\Activate.ps1
-python -m pip install --upgrade pip
-pip install -e ".[dev]"
-python -m humanpro
-```
-
-## Build
-
-```powershell
-pip install -e ".[build]"
-pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-all cv2 --collect-all PySide6 --collect-all mediapipe --collect-all ai_edge_litert src/humanpro/__main__.py
-```
-
-The executable is written to `dist/HumanPro/HumanPro.exe`. The build does not download or bundle model weights.
-
-## 24–45 MP photographs
-
-The source is retained for final export; preview and AI analysis use reduced proxies. A 45 MP decoded 8-bit BGR image is approximately 129 MiB before output and temporary buffers. Ensure sufficient system RAM and free disk space for large TIFF/PNG exports.
-
-## Nikon and Canon RAW
-
-Direct RAW decoding is not enabled yet. The next RAW milestone targets Nikon NEF/NRW and Canon CR2/CR3 through a separately validated decoder adapter. Compatibility must be verified by camera model and compression mode. For now, develop RAW files in the camera manufacturer's software and export TIFF or JPEG before opening them in HumanPro.
-
-## Tests
-
-```powershell
-pytest
+pip install -e ".[dev,build]"
 ruff check .
+pytest -q
 ```
 
-See `docs/architecture.md`, `docs/product-scope.md` and `models/manifest.yaml`.
+The GitHub Actions Windows workflow creates a portable onedir package. PySide6 Essentials replaces the full PySide6 meta-package (no Qt WebEngine/PDF addons); OpenCV is headless because the UI is rendered by Qt. PyInstaller excludes unused Matplotlib and tkinter modules and collects only required runtime binaries/modules.
+
+See `models/manifest.yaml`, `THIRD_PARTY_NOTICES.md` and `docs/architecture.md`.
