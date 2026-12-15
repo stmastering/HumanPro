@@ -237,6 +237,7 @@ class HumanProWindow(QMainWindow):
         self.preview_mask: np.ndarray | None = None
         self.image_path: Path | None = None
         self.show_original = False
+        self.show_mask = False
         self.batch_files: list[Path] = []
         self.output_dir: Path | None = None
         self.worker: BatchWorker | None = None
@@ -282,6 +283,9 @@ class HumanProWindow(QMainWindow):
         self.add_button.clicked.connect(self.add_batch_files)
         self.model_button = QPushButton("Подключить AI-модель")
         self.model_button.clicked.connect(self.install_model)
+        self.mask_button = QPushButton("Маска")
+        self.mask_button.clicked.connect(self.toggle_mask)
+        self.mask_button.setEnabled(False)
         self.compare_button = QPushButton("До / После")
         self.compare_button.clicked.connect(self.toggle_compare)
         self.compare_button.setEnabled(False)
@@ -300,6 +304,7 @@ class HumanProWindow(QMainWindow):
         top.addStretch(1)
         top.addWidget(QLabel("Сила ретуши"))
         top.addWidget(self.strength, 1)
+        top.addWidget(self.mask_button)
         top.addWidget(self.compare_button)
         top.addWidget(self.export_button)
 
@@ -433,6 +438,8 @@ class HumanProWindow(QMainWindow):
         )
         self.export_button.setEnabled(True)
         self.compare_button.setEnabled(True)
+        self.mask_button.setEnabled(True)
+        self.show_mask = False
         try:
             self._ensure_ai()
             self.render()
@@ -455,7 +462,10 @@ class HumanProWindow(QMainWindow):
         self.preview_result = soften_image(
             self.preview_original, self.strength.value(), mask=self.preview_mask
         )
-        self._show(self.preview_original if self.show_original else self.preview_result)
+        if self.show_mask:
+            self._show(cv2.cvtColor(self.preview_mask, cv2.COLOR_GRAY2BGR))
+        else:
+            self._show(self.preview_original if self.show_original else self.preview_result)
         if not np.any(self.preview_mask):
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
 
@@ -472,8 +482,18 @@ class HumanProWindow(QMainWindow):
     def toggle_compare(self) -> None:
         if self.preview_original is None or self.preview_result is None:
             return
+        self.show_mask = False
         self.show_original = not self.show_original
         self._show(self.preview_original if self.show_original else self.preview_result)
+
+    def toggle_mask(self) -> None:
+        if self.preview_mask is None:
+            return
+        self.show_mask = not self.show_mask
+        if self.show_mask:
+            self._show(cv2.cvtColor(self.preview_mask, cv2.COLOR_GRAY2BGR))
+        else:
+            self._show(self.preview_original if self.show_original else self.preview_result)
 
     def save_image(self) -> None:
         if self.original is None or self.image_path is None:
