@@ -51,3 +51,13 @@ Original pixels are retained. Effect parameters are stored separately and re-ren
 
 ## Quality and reproducibility
 Record app version, model/runtime versions, model hashes, seed, device and processing parameters. Evaluate identity similarity, LPIPS/SSIM, perceptual quality and landmark stability when suitable reference implementations and permissions are established.
+
+
+## Face-aware retouch and viewport
+
+- MediaPipe Face Mesh runs locally on a maximum 1280 px analysis proxy and returns a feathered face-oval mask.
+- Eye and lip landmark regions are removed from the smoothing mask. The mask is resized to source resolution for full-resolution tiled export.
+- OpenCV bilateral smoothing is blended per tile using the mask, so pixels outside the detected face region remain unchanged.
+- Optional person segmentation is provided by the user's selfie-segmentation TFLite file through LiteRT's Python Interpreter. The person mask is intersected with the face mask. Model import extracts only the known filename from the selected ZIP and checks the TFLite magic header.
+- Mouse wheel scales the preview from 10% to 800%; holding Space while dragging with the left mouse button pans the image.
+- The model weights are user-imported at runtime and are not committed or included in the distributable installer. The archive's remaining models are still inspect-only pending independent tensor-contract, accuracy and license validation.
