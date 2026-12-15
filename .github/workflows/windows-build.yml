@@ -33,6 +33,8 @@ jobs:
         shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-all cv2 --collect-all PySide6 --collect-all mediapipe --collect-all ai_edge_litert src/humanpro/__main__.py
+          $modelFiles = Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Extension -in @(".tflite", ".tfl", ".task") }
+          if ($modelFiles) { throw "Model weights must not be bundled: $($modelFiles.FullName -join ', ')" }
           New-Item -ItemType Directory -Force dist/HumanPro/LICENSES | Out-Null
           Copy-Item LICENSE-APACHE-2.0.txt dist/HumanPro/LICENSES/Apache-2.0.txt
           Copy-Item THIRD_PARTY_NOTICES.md dist/HumanPro/THIRD_PARTY_NOTICES.md
