@@ -7,7 +7,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, QThread, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -31,7 +31,7 @@ from humanpro.portrait_ai import (
     import_model_archive,
 )
 
-PREVIEW_MAX_EDGE = 1536
+PREVIEW_MAX_EDGE = 1280
 RASTER_FILTER = "Photos (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"
 MODEL_FILTER = "Model archive (*.zip)"
 
@@ -247,11 +247,16 @@ class HumanProWindow(QMainWindow):
         self.queue_label = QLabel("Очередь пакетной обработки")
         self.queue = QListWidget()
         self.queue.setMinimumWidth(245)
+        self.queue.currentRowChanged.connect(self.open_queued_photo)
 
+        self.preview_timer = QTimer(self)
+        self.preview_timer.setSingleShot(True)
+        self.preview_timer.setInterval(25)
+        self.preview_timer.timeout.connect(self.render)
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
         self.strength.setValue(35)
-        self.strength.valueChanged.connect(self.render)
+        self.strength.valueChanged.connect(self._schedule_render)
 
         self.open_button = QPushButton("Открыть")
         self.open_button.clicked.connect(self.open_image)
@@ -341,17 +346,19 @@ class HumanProWindow(QMainWindow):
         if not filenames:
             return
         known = set(self.batch_files)
+        first_new_row = len(self.batch_files)
+        added_any = False
         for filename in filenames:
             path = Path(filename)
             if path not in known:
                 self.batch_files.append(path)
                 self.queue.addItem(path.name)
                 known.add(path)
+                added_any = True
         self.queue_label.setText(f"Очередь пакетной обработки • {len(self.batch_files)} фото")
         self._update_run_state()
-        self.queue.setCurrentRow(len(self.batch_files) - len(filenames))
-        if self.batch_files:
-            self.open_queued_photo(self.queue.currentRow())
+        if added_any:
+            self.queue.setCurrentRow(first_new_row)
 
     def open_queued_photo(self, row: int) -> None:
         if 0 <= row < len(self.batch_files):
@@ -485,6 +492,9 @@ class HumanProWindow(QMainWindow):
             f"{'LiteRT сегментация' if self.segmenter else 'Face Landmarker маска'} • "
             "колесо: масштаб, перетаскивание: перемещение"
         )
+
+    def _schedule_render(self, *_: object) -> None:
+        self.preview_timer.start()
 
     def render(self, *_: object) -> None:
         if self.preview_original is None:
