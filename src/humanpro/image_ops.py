@@ -45,9 +45,9 @@ def soften_image(
     quarter_size = (max(1, half_size[0] // 2), max(1, half_size[1] // 2))
     half = cv2.resize(image, half_size, interpolation=cv2.INTER_AREA)
     quarter = cv2.resize(half, quarter_size, interpolation=cv2.INTER_AREA)
-    sigma_color = 18.0 + amount * 0.55
-    qbase = cv2.bilateralFilter(quarter, 0, sigma_color, 7.0 + amount * 0.10)
-    hbase = cv2.bilateralFilter(half, 0, sigma_color * 0.72, 5.0 + amount * 0.07)
+    sigma_color = 22.0 + amount * 0.30
+    qbase = cv2.bilateralFilter(quarter, 0, sigma_color, 6.0 + amount * 0.04)
+    hbase = cv2.bilateralFilter(half, 0, sigma_color * 0.72, 4.5 + amount * 0.03)
     q_up = cv2.resize(qbase, half_size, interpolation=cv2.INTER_CUBIC)
 
     # Signed 16-bit detail avoids several full-sized float32 intermediates.
@@ -64,7 +64,8 @@ def soften_image(
     # coordinates use OpenCV resize's pixel-centre convention and replicated
     # image-edge samples; no tile-local resize or seam-dependent filter exists.
     halo = 6
-    keep = 0.62 + 0.25 * (1.0 - amount / 100.0)
+    # Reinject only restrained original micro-texture; do not sharpen edges.
+    keep = 0.35 + 0.20 * (1.0 - amount / 100.0)
     result = np.empty_like(image)
     completed = 0
     base_height, base_width = half_base.shape[:2]
