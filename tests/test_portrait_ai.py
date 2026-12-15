@@ -57,3 +57,19 @@ def test_person_mask_is_intersected_with_face_region():
     assert result.shape == image.shape[:2]
     assert result.dtype == np.uint8
     assert np.all((result > 0) & (result < 255))
+
+
+def test_face_mesh_runtime_detects_no_face_in_blank_frame():
+    import numpy as np
+
+    from humanpro.portrait_ai import FaceMasker
+
+    masker = FaceMasker()
+    try:
+        mask = masker.mask(np.zeros((64, 64, 3), dtype=np.uint8))
+    finally:
+        masker.close()
+
+    assert mask.shape == (64, 64)
+    assert mask.dtype == np.uint8
+    assert not np.any(mask)
