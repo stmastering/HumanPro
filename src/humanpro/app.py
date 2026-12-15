@@ -373,8 +373,8 @@ class HumanProWindow(QMainWindow):
         try:
             self.model_path = import_model_archive(Path(filename), model_directory())
             self._load_segmenter()
-            if self.preview_original is not None:
-                self.render()
+            if self.original is not None and self.image_path is not None:
+                self._load_image_array(self.image_path, self.original)
         except (OSError, ValueError, zipfile.BadZipFile) as exc:
             QMessageBox.warning(self, "HumanPro", f"Не удалось подключить модель: {exc}")
 
@@ -424,6 +424,8 @@ class HumanProWindow(QMainWindow):
                        interpolation=cv2.INTER_AREA)
             if scale < 1.0 else image.copy()
         )
+        self.preview.set_image(QPixmap())
+        self._show(self.preview_original)
         self.preview_mask = None
         self.preview_result = None
         self.preview_smooth = None
