@@ -48,9 +48,10 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-submodules mediapipe.tasks --collect-submodules ai_edge_litert --exclude-module matplotlib --exclude-module tkinter --add-data "build_models;models" src/humanpro/__main__.py
+          pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-submodules mediapipe.tasks --hidden-import ai_edge_litert.interpreter --exclude-module matplotlib --exclude-module tkinter --add-data "build_models;models" src/humanpro/__main__.py
           $modelFiles = Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Extension -in @(".tflite", ".tfl", ".task") }
           if ($modelFiles.Count -ne 2) { throw "Expected exactly two verified runtime models in installer, found $($modelFiles.Count)" }
+          Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Name -like "libLiteRtWebGpuAccelerator.dll" -or $_.Name -like "opencv_videoio_ffmpeg*.dll" } | Remove-Item -Force
           New-Item -ItemType Directory -Force dist/HumanPro/LICENSES | Out-Null
           Copy-Item LICENSE-APACHE-2.0.txt dist/HumanPro/LICENSES/Apache-2.0.txt
           Copy-Item THIRD_PARTY_NOTICES.md dist/HumanPro/THIRD_PARTY_NOTICES.md
@@ -59,8 +60,11 @@ jobs:
         run: |
           $sevenZip = Join-Path $env:ProgramFiles "7-Zip/7z.exe"
           if (Test-Path $sevenZip) {
-            & $sevenZip a -tzip -mx=9 -mfb=258 HumanPro-Windows-x64.zip dist/HumanPro/*
-            if ($LASTEXITCODE -ne 0) { throw "7-Zip compression failed" }
+            Push-Location dist
+            try {
+              & $sevenZip a -tzip -mx=9 -mfb=258 ..\HumanPro-Windows-x64.zip HumanPro\*
+              if ($LASTEXITCODE -ne 0) { throw "7-Zip compression failed" }
+            } finally { Pop-Location }
           } else {
             Compress-Archive -Path dist/HumanPro -DestinationPath HumanPro-Windows-x64.zip
           }
