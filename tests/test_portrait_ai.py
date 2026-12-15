@@ -94,7 +94,7 @@ def test_lip_contour_exclusion_preserves_a_clean_safety_margin():
 def test_bisenet_parser_uses_skin_nose_and_neck_classes():
     class Input:
         name = "input"
-        shape = [1, 3, 512, 512]
+        shape = (1, 3, 512, 512)
 
     class Output:
         name = "output"
