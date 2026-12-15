@@ -6,7 +6,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -863,7 +863,7 @@ class HumanProWindow(QMainWindow):
     def keyPressEvent(self, event: object) -> None:
         if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right) and self.queue.count():
             row = self.queue.currentRow()
-            row = 0 if row < 0 else row
+            row = max(row, 0)
             delta = -1 if event.key() == Qt.Key.Key_Left else 1
             self.queue.setCurrentRow(max(0, min(self.queue.count() - 1, row + delta)))
             event.accept()
