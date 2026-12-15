@@ -6,7 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -298,7 +298,6 @@ class BatchWorker(QThread):
     def run(self) -> None:
         succeeded = failed = 0
         masker = None
-        segmenter = None
         try:
             masker = FaceMasker(download_asset("face_landmarker"))
         except (RuntimeError, OSError, ValueError, cv2.error):
@@ -313,15 +312,19 @@ class BatchWorker(QThread):
                     break
                 self.progress.emit(index - 1, total, source_path.name)
                 try:
-                    image = cv2.imread(str(source_path), cv2.IMREAD_COLOR)
+                    encoded = np.fromfile(str(source_path), dtype=np.uint8)
+                    image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
                     mask = prepare_mask(image, masker, None)
                     smooth = soften_image(image, 100)
                     result = blend_masked_preview(image, smooth, mask, self.strength)
                     destination = self.output_dir / f"{source_path.stem}_humanpro.png"
-                    if not cv2.imwrite(str(destination), result):
-                        raise OSError("Could not write output")
+                    extension = destination.suffix.lower() or ".png"
+                    success, encoded_output = cv2.imencode(extension, result)
+                    if not success:
+                        raise OSError("Could not encode output image")
+                    encoded_output.tofile(str(destination))
                     succeeded += 1
                 except (ValueError, OSError, cv2.error, RuntimeError):
                     failed += 1
@@ -833,8 +836,11 @@ class HumanProWindow(QMainWindow):
                     result, person_mask, self.body_operations,
                     lock_background=self.lock_background.isChecked(),
                 )
-            if not cv2.imwrite(filename, result):
-                raise OSError("Не удалось записать файл")
+            extension = Path(filename).suffix.lower() or ".png"
+            success, encoded_output = cv2.imencode(extension, result)
+            if not success:
+                raise OSError("Не удалось закодировать файл")
+            encoded_output.tofile(filename)
         except (OSError, ValueError, cv2.error, RuntimeError) as exc:
             QMessageBox.warning(self, "HumanPro", f"Ошибка экспорта: {exc}")
         else:
