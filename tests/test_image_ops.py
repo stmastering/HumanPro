@@ -92,3 +92,19 @@ def test_blend_masked_preview_strength_zero_is_identity():
     result = blend_masked_preview(original, smoothed, mask, 0)
 
     assert np.array_equal(result, original)
+
+
+def test_preview_strength_is_applied_once_to_full_filtered_image():
+    from humanpro.image_ops import blend_masked_preview
+
+    image = np.zeros((96, 96, 3), dtype=np.uint8)
+    image[24:72, 24:72] = 220
+    filtered = soften_image(image, 100)
+    mask = np.full(image.shape[:2], 255, dtype=np.uint8)
+    half = blend_masked_preview(image, filtered, mask, 50)
+    full = blend_masked_preview(image, filtered, mask, 100)
+
+    assert np.any(filtered != image)
+    assert np.mean(np.abs(full.astype(np.int16) - image.astype(np.int16))) > np.mean(
+        np.abs(half.astype(np.int16) - image.astype(np.int16))
+    )
