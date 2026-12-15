@@ -85,7 +85,7 @@ class LiteRTPersonSegmenter:
 
 
 class FaceMasker:
-    """MediaPipe face landmarks -> feathered facial-skin region mask."""
+    """MediaPipe face landmarks -> feathered face-region mask."""
 
     _OVAL = (
         10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365,
@@ -145,7 +145,7 @@ class FaceMasker:
                     cv2.fillPoly(mask, [hull], 0)
         if scale < 1.0:
             mask = cv2.resize(mask, (width, height), interpolation=cv2.INTER_LINEAR)
-        feather = max(3, int(round(min(width, height) * 0.006)) | 1)
+        feather = max(3, round(min(width, height) * 0.006) | 1)
         return cv2.GaussianBlur(mask, (feather, feather), 0)
 
     def close(self) -> None:
