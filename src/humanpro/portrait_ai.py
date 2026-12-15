@@ -75,13 +75,33 @@ class LiteRTPersonSegmenter:
         self.interpreter.set_tensor(detail["index"], tensor[None, ...])
         self.interpreter.invoke()
         output = self.interpreter.get_tensor(self.outputs[0]["index"])
-        mask = np.squeeze(output).astype(np.float32)
-        if mask.ndim != 2:
-            raise RuntimeError(f"Неожиданная форма маски: {output.shape}")
-        if mask.min() < 0.0 or mask.max() > 1.0:
-            mask = 1.0 / (1.0 + np.exp(-np.clip(mask, -30, 30)))
-        mask = np.clip(mask, 0.0, 1.0)
+        mask = person_probability(output)
         return cv2.resize(mask, (bgr.shape[1], bgr.shape[0]), interpolation=cv2.INTER_LINEAR)
+
+
+
+def person_probability(output: np.ndarray) -> np.ndarray:
+    """Convert ML Kit's background/person logits to foreground probabilities."""
+    tensor = np.asarray(output, dtype=np.float32)
+    if tensor.ndim == 4 and tensor.shape[0] == 1 and tensor.shape[-1] == 2:
+        logits = tensor[0]
+        logits = logits - np.max(logits, axis=-1, keepdims=True)
+        probabilities = np.exp(logits)
+        probabilities /= np.sum(probabilities, axis=-1, keepdims=True)
+        return np.clip(probabilities[..., 1], 0.0, 1.0)
+    if tensor.ndim == 4 and tensor.shape[0] == 1 and tensor.shape[1] == 2:
+        logits = np.moveaxis(tensor[0], 0, -1)
+        logits = logits - np.max(logits, axis=-1, keepdims=True)
+        probabilities = np.exp(logits)
+        probabilities /= np.sum(probabilities, axis=-1, keepdims=True)
+        return np.clip(probabilities[..., 1], 0.0, 1.0)
+
+    mask = np.squeeze(tensor)
+    if mask.ndim != 2:
+        raise RuntimeError(f"Неожиданная форма маски сегментации: {tensor.shape}")
+    if mask.min() < 0.0 or mask.max() > 1.0:
+        mask = 1.0 / (1.0 + np.exp(-np.clip(mask, -30, 30)))
+    return np.clip(mask, 0.0, 1.0)
 
 
 class FaceMasker:
