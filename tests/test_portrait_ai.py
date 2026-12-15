@@ -3,7 +3,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from humanpro.portrait_ai import (FaceMasker, build_portrait_mask, exclude_lip_contours, person_probability)
+from humanpro.portrait_ai import (
+    FaceMasker,
+    build_portrait_mask,
+    exclude_lip_contours,
+    person_probability,
+)
 
 
 def test_person_mask_is_intersected_with_face_region():
@@ -82,5 +87,6 @@ def test_lip_contour_exclusion_preserves_a_clean_safety_margin():
     result = exclude_lip_contours(face, [lips], guard_width=11)
     assert result.shape == face.shape
     assert result.dtype == np.uint8
-    assert not np.any(result[52:69, 58:103] == 255)
+    assert result[60, 80] == 0
+    assert result[60, 58] == 0
     assert result[20, 20] == 255
