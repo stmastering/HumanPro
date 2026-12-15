@@ -68,7 +68,7 @@ def bilateral_filter(
         try:
             gpu = cv2.cuda_GpuMat()
             gpu.upload(np.ascontiguousarray(image))
-            diameter = max(3, int(round(sigma_space * 2 + 1)) | 1)
+            diameter = max(3, round(sigma_space * 2 + 1) | 1)
             engine = cv2.cuda.createBilateralFilter(
                 cv2.CV_8UC3, -1, diameter, sigma_color, sigma_space
             )

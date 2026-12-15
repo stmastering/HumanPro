@@ -25,7 +25,12 @@ from PySide6.QtWidgets import (
 
 from humanpro.batch_grid import BatchGrid, ThumbnailTile, ThumbnailWorker
 from humanpro.body_warp import apply_body_warp
-from humanpro.image_ops import (blend_masked_preview, overlay_mask_film, retouch_image_tiled, soften_image)
+from humanpro.image_ops import (
+    blend_masked_preview,
+    overlay_mask_film,
+    retouch_image_tiled,
+    soften_image,
+)
 from humanpro.model_manager import download_asset
 from humanpro.portrait_ai import (
     FaceMasker,
