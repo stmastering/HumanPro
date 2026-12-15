@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from humanpro.portrait_ai import build_portrait_mask, person_probability
+from humanpro.portrait_ai import FaceMasker, build_portrait_mask, person_probability
 
 
 def test_person_mask_is_intersected_with_face_region():
