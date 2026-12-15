@@ -448,7 +448,7 @@ class HumanProWindow(QMainWindow):
             return
         self.status.setText(
             f"{width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп • "
-            f"{'LiteRT сегментация' if self.segmenter else 'Face Mesh маска'} • "
+            f"{'LiteRT сегментация' if self.segmenter else 'Face Landmarker маска'} • "
             "колесо: масштаб, Space + мышь: перемещение"
         )
 
