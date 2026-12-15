@@ -122,6 +122,35 @@ class BiSeNetFaceParser:
 
 
 
+
+def exclude_lip_contours(
+    mask: np.ndarray,
+    contours: list[np.ndarray],
+    guard_width: int = 9,
+) -> np.ndarray:
+    """Remove lip interiors and a safety margin from a grayscale skin mask."""
+    if mask.ndim != 2 or mask.dtype != np.uint8:
+        raise ValueError("Ожидается одноканальная маска uint8")
+    if guard_width < 0:
+        raise ValueError("Ширина защитной зоны не может быть отрицательной")
+    result = mask.copy()
+    if not contours:
+        return result
+    guard = np.zeros(mask.shape, dtype=np.uint8)
+    valid = [np.asarray(points, dtype=np.int32).reshape(-1, 2)
+             for points in contours if np.asarray(points).size >= 6]
+    if not valid:
+        return result
+    cv2.fillPoly(guard, valid, 255)
+    if guard_width:
+        size = guard_width * 2 + 1
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+        guard = cv2.dilate(guard, kernel)
+    result[guard > 0] = 0
+    return result
+
+
+
 def skin_alpha_from_labels(labels: np.ndarray) -> np.ndarray:
     """Select skin, nose and neck; retain outer ears at a gentler intensity."""
     if labels.ndim != 2:
