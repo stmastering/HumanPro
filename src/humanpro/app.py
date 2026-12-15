@@ -315,7 +315,7 @@ class BatchWorker(QThread):
         succeeded = failed = 0
         masker = None
         try:
-            masker = FaceMasker(download_asset("face_landmarker"))
+            masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
         except (RuntimeError, OSError, ValueError, cv2.error):
             failed += len(self.files)
             self.finished_ok.emit(0, failed, "failed: face runtime unavailable")
@@ -374,7 +374,7 @@ class ExportWorker(QThread):
         masker = None
         segmenter = None
         try:
-            masker = FaceMasker(download_asset("face_landmarker"))
+            masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
             face_mask = prepare_mask(self.image, masker, None)
             result = retouch_image_tiled(self.image, face_mask, self.strength)
             if self.body_operations:
@@ -523,8 +523,7 @@ class HumanProWindow(QMainWindow):
         ):
             control.hide()
 
-        queue_buttons = QHBoxLayout()
-        queue_buttons.addWidget(self.run_button)
+        top.addWidget(self.run_button)
         top.addWidget(self.run_button)
 
         center = QHBoxLayout()
@@ -690,7 +689,7 @@ class HumanProWindow(QMainWindow):
             Path(self.queue.item(index).data(Qt.ItemDataRole.UserRole))
             for index in range(self.queue.count())
         ]
-        self.queue_count.setText(f"ПЛЁНКА  /  {len(self.batch_files)} ФОТО")
+        self.queue_count.setText(f"МАСКА  /  {len(self.batch_files)} ФОТО")
         self._update_run_state()
 
     def dragEnterEvent(self, event: object) -> None:
