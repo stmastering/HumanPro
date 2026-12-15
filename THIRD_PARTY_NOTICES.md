@@ -37,10 +37,9 @@ The MediaPipe weights and BiSeNet ONNX parser are downloaded and hash-verified d
 | CodeFormer | S-Lab-1.0 | non-commercial | Not bundled: source URL, exact checkpoint and SHA-256 not pinned; license not independently verified. |
 | GFPGAN v1.4 | Apache-2.0 | non-commercial (StyleGAN2-NC + FFHQ) | Not bundled: source URL, exact checkpoint and SHA-256 not pinned; license not independently verified. |
 | Real-ESRGAN x2 | BSD-3-Clause | unknown | Blocked until checkpoint terms are verified. |
-| BiSeNet ResNet18 v2 ONNX | MIT | non-commercial (CelebAMask-HQ) | Bundled for personal/non-commercial use only; SHA-256 pinned above. |
 | InsightFace ArcFace | MIT | non-commercial (model zoo) | Not bundled: exact model, source URL and SHA-256 not pinned. |
 
-The supplied specification marks all of these entries `verified: false`; therefore the table above is a research inventory, not a legal clearance. Personal/non-commercial use does not turn an unknown license into a permission.
+The remaining unbundled entries have not been independently cleared; the table above is a research inventory, not a legal clearance. Personal/non-commercial use does not turn an unknown license into a permission.
 
 ### User-supplied Google ML Kit Face Detector V2 model assets (not bundled)
 The supplied archive contains a coordinated ML Kit face-detector asset set, not a self-contained Python face-recognition module:
