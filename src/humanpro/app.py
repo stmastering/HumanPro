@@ -248,6 +248,8 @@ class ZoomableImageLabel(QLabel):
 
 class PreviewWorker(QThread):
     completed = Signal(int, object, object, object)
+    body_mask_ready = Signal(int, object)
+    body_mask_failed = Signal(int, str)
     failed = Signal(int, str)
 
     def __init__(self, image: np.ndarray, generation: int) -> None:
@@ -263,27 +265,24 @@ class PreviewWorker(QThread):
         masker = None
         segmenter = None
         try:
-            face_model = download_asset("face_landmarker")
-            masker = FaceMasker(face_model)
+            masker = FaceMasker(download_asset("face_landmarker"))
+            if self._cancel_requested:
+                return
+            # Face retouch is rendered first and does not wait for the body model.
+            mask = prepare_mask(self.image, masker, None)
+            smooth = soften_image(self.image, 100)
+            self.completed.emit(self.generation, mask, None, smooth)
             if self._cancel_requested:
                 return
             try:
-                segmenter = LiteRTPersonSegmenter(download_asset("selfie_segmentation"))
-            except (RuntimeError, OSError, ValueError):
-                # Person segmentation is only required by Body Reshape.
-                # Face retouch must remain available when this optional model fails.
-                segmenter = None
-            mask = prepare_mask(self.image, masker, segmenter)
-            person_mask = None
-            if segmenter is not None:
-                try:
-                    person_mask = prepare_person_mask(self.image, segmenter)
-                except (RuntimeError, ValueError, cv2.error):
-                    person_mask = None
-            if self._cancel_requested:
-                return
-            smooth = soften_image(self.image, 100)
-            self.completed.emit(self.generation, mask, person_mask, smooth)
+                segmenter = LiteRTPersonSegmenter(
+                    download_asset("selfie_segmentation")
+                )
+                person_mask = prepare_person_mask(self.image, segmenter)
+                if not self._cancel_requested:
+                    self.body_mask_ready.emit(self.generation, person_mask)
+            except (RuntimeError, OSError, ValueError, cv2.error) as exc:
+                self.body_mask_failed.emit(self.generation, str(exc))
         except (RuntimeError, OSError, ValueError, cv2.error) as exc:
             self.failed.emit(self.generation, str(exc))
         finally:
@@ -723,6 +722,8 @@ class HumanProWindow(QMainWindow):
         self.preview_worker = PreviewWorker(self.preview_original.copy(), generation)
         self.preview_workers.append(self.preview_worker)
         self.preview_worker.completed.connect(self._preview_ready)
+        self.preview_worker.body_mask_ready.connect(self._body_mask_ready)
+        self.preview_worker.body_mask_failed.connect(self._body_mask_failed)
         self.preview_worker.failed.connect(self._preview_failed)
         self.preview_worker.finished.connect(self._cleanup_preview_workers)
         self.preview_worker.start()
@@ -740,12 +741,21 @@ class HumanProWindow(QMainWindow):
         if not np.any(mask):
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
         elif person_mask is None:
-            self.status.setText(
-                f"Ретушь лица готова • сегментация тела недоступна • "
-                f"{self.image_path.name if self.image_path else ''}"
-            )
+            self.status.setText("Ретушь лица готова • загружается сегментация тела…")
         else:
             self.status.setText(f"Готово • {self.image_path.name if self.image_path else ''}")
+
+    def _body_mask_ready(self, generation: int, person_mask: np.ndarray) -> None:
+        if generation != self.preview_generation:
+            return
+        self.preview_person_mask = person_mask
+        self.body_toggle.setEnabled(True)
+        self.status.setText(f"Готово • {self.image_path.name if self.image_path else ''}")
+
+    def _body_mask_failed(self, generation: int, message: str) -> None:
+        if generation == self.preview_generation:
+            self.body_toggle.setEnabled(False)
+            self.status.setText(f"Ретушь лица готова • Body Reshape недоступен: {message}")
 
     def _preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
