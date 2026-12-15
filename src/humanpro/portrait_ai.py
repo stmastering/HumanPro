@@ -106,7 +106,8 @@ class FaceMasker:
             from mediapipe.tasks.python import vision
         except ImportError as exc:
             raise RuntimeError(
-                "Модуль распознавания лица MediaPipe Tasks не установлен."
+                "Не удалось импортировать MediaPipe Face Landmarker "
+                f"({type(exc).__name__}: {exc}). Проверьте комплектность сборки HumanPro."
             ) from exc
         self._mp = mp
         self._model_path = model_path
