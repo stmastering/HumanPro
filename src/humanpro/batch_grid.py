@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 
 def thumbnail_tile_size(width: int, height: int) -> QSize:
-    """Return a per-photo tile size that preserves portrait/landscape orientation."""
+    """Return a per-photo filmstrip thumbnail size preserving portrait/landscape orientation."""
     width = max(1, int(width))
     height = max(1, int(height))
     ratio = width / height
@@ -106,8 +106,8 @@ class BatchGrid(QListWidget):
         super().__init__()
         self.setViewMode(QListView.ViewMode.IconMode)
         self.setFlow(QListView.Flow.LeftToRight)
-        self.setWrapping(True)
-        self.setResizeMode(QListView.ResizeMode.Adjust)
+        self.setWrapping(False)
+        self.setResizeMode(QListView.ResizeMode.Fixed)
         self.setMovement(QListView.Movement.Snap)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
@@ -116,6 +116,9 @@ class BatchGrid(QListWidget):
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.setSpacing(8)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setWordWrap(True)
         self.setStyleSheet(
             "QListWidget{background:#1b1b1b;border:1px solid #414141;"
