@@ -205,7 +205,7 @@ class ModelDownloadWorker(QThread):
     def run(self) -> None:
         try:
             models = ensure_required_models()
-            self.finished_ok.emit(f"AI-модели загружены и проверены • {len(models)} файла • LiteRT")
+            self.finished_ok.emit(f"AI-модели встроены и проверены • {len(models)} файла • LiteRT")
         except (OSError, ValueError, RuntimeError) as exc:
             self.failed.emit(str(exc))
 
@@ -326,7 +326,7 @@ class HumanProWindow(QMainWindow):
         self.open_button.clicked.connect(self.open_image)
         self.add_button = QPushButton("Добавить фото")
         self.add_button.clicked.connect(self.add_batch_files)
-        self.model_button = QPushButton("Загрузить AI-модели")
+        self.model_button = QPushButton("Проверить AI-модели")
         self.model_button.clicked.connect(self.install_model)
         self.mask_button = QPushButton("Маска")
         self.mask_button.clicked.connect(self.toggle_mask)
