@@ -97,8 +97,9 @@ def test_blend_masked_preview_strength_zero_is_identity():
 def test_preview_strength_is_applied_once_to_full_filtered_image():
     from humanpro.image_ops import blend_masked_preview
 
-    image = np.zeros((96, 96, 3), dtype=np.uint8)
-    image[24:72, 24:72] = 220
+    image = np.random.default_rng(42).integers(
+        0, 256, (96, 96, 3), dtype=np.uint8
+    )
     filtered = soften_image(image, 100)
     mask = np.full(image.shape[:2], 255, dtype=np.uint8)
     half = blend_masked_preview(image, filtered, mask, 50)
