@@ -994,7 +994,7 @@ def _face_runtime_self_test() -> int:
             encoding="utf-8",
         )
         return 0
-    except Exception as exc:
+    except (RuntimeError, OSError, ValueError, ImportError, cv2.error) as exc:
         report.write_text(
             f"FAILED\\n{type(exc).__name__}: {exc}",
             encoding="utf-8",
