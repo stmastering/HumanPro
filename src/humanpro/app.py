@@ -424,7 +424,6 @@ class HumanProWindow(QMainWindow):
                        interpolation=cv2.INTER_AREA)
             if scale < 1.0 else image.copy()
         )
-        self.preview.set_image(QPixmap())
         self._show(self.preview_original)
         self.preview_mask = None
         self.preview_result = None
