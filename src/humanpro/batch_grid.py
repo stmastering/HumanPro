@@ -41,7 +41,7 @@ class ThumbnailTile(QWidget):
             "background:#171717;color:#777;border-radius:4px;"
         )
         self.preview.setToolTip(filename)
-        self.name = QLabel(filename, self)
+        self.name = QLabel(Path(filename).name, self)
         self.name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.name.setToolTip(filename)
         self.name.setStyleSheet("color:#c9c9c9;font-size:10px;")
