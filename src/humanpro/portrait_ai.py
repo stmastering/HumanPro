@@ -54,6 +54,10 @@ class LiteRTPersonSegmenter:
         if len(shape) != 4 or shape[0] != 1 or shape[-1] != 3:
             raise RuntimeError(f"Неподдерживаемая форма входа модели: {shape}")
         self.input_height, self.input_width = int(shape[1]), int(shape[2])
+        probe = self.predict(np.zeros((64, 64, 3), dtype=np.uint8))
+        if probe.shape != (64, 64) or not np.isfinite(probe).all():
+            raise RuntimeError("Самопроверка сегментационной модели не пройдена")
+        self.self_test_passed = True
 
     def predict(self, bgr: np.ndarray) -> np.ndarray:
         resized = cv2.resize(
