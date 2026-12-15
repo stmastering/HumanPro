@@ -172,7 +172,7 @@ class FaceMasker:
                 dtype=np.int32,
             )
             cv2.fillPoly(lip_guard, [cv2.convexHull(points)], 255)
-        guard_width = max(3, round(min(width, height) * 0.012) | 1)
+        guard_width = max(3, round(min(w, h) * 0.012) | 1)
         guard_kernel = cv2.getStructuringElement(
             cv2.MORPH_ELLIPSE, (guard_width, guard_width)
         )
