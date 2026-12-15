@@ -32,6 +32,17 @@ Both weights are downloaded and hash-verified during CI, then bundled in the app
 
 The supplied specification marks all of these entries `verified: false`; therefore the table above is a research inventory, not a legal clearance. Personal/non-commercial use does not turn an unknown license into a permission.
 
+### User-supplied Google ML Kit Face Detector V2 model assets (not bundled)
+The supplied archive contains a coordinated ML Kit face-detector asset set, not a self-contained Python face-recognition module:
+- blazeface.tfl — detector network (input [1, 224, 128, 3], outputs [1, 564, 16] and [1, 564, 1]).
+- contours.tfl — contour/landmark network (input [1, 192, 192, 3], outputs [1, 1, 1, 266] and [1, 1, 1, 1]).
+- fssd_25_8bit_*.tflite and fssd_medium_8bit_*.tflite — alternate quantized detector networks, paired with fssd_anchors_v2.pb or fssd_anchors_v5.pb.
+- LMprec_600.emd, BCLjoy_200.emd, BCLlefteyeclosed_200.emd, BCLrighteyeclosed_200.emd and MFT_fssd_*.pb are associated auxiliary assets in the same archive.
+
+The supplied tensor shapes were inspected from the FlatBuffer metadata; this does not establish image preprocessing, output decoding, anchor generation, landmark coordinate semantics, or detection quality. Public ML Kit runtime logs show these model files being loaded by libface_detector_v2_jni.so; the archive does not contain that native engine. Therefore the assets cannot be activated by simply copying them into HumanPro or passing them to the existing LiteRT segmentation wrapper.
+
+License/redistribution terms for these exact model weights and auxiliary files are not verified. They remain research-only and are not included in the Windows installer. HumanPro continues to use the independently pinned Apache-2.0 MediaPipe Face Landmarker for face detection and landmarks.
+
 ## Runtime libraries
 - MediaPipe: https://github.com/google-ai-edge/mediapipe — Apache-2.0.
 - LiteRT: https://github.com/google-ai-edge/LiteRT — Apache-2.0.
