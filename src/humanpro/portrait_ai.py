@@ -175,11 +175,11 @@ class FaceMasker:
         left, right = float(xs.min()), float(xs.max())
         top, bottom = float(ys.min()), float(ys.max())
         face_w, face_h = max(2.0, right - left), max(2.0, bottom - top)
-        side = max(2, int(round(max(face_w * 1.42, face_h * 1.58))))
+        side = max(2, round(max(face_w * 1.42, face_h * 1.58)))
         center_x = (left + right) * 0.5
         center_y = (top + bottom) * 0.5 + face_h * 0.16
-        x0 = int(round(center_x - side * 0.5))
-        y0 = int(round(center_y - side * 0.5))
+        x0 = round(center_x - side * 0.5)
+        y0 = round(center_y - side * 0.5)
         x1, y1 = x0 + side, y0 + side
         pad_left, pad_top = max(0, -x0), max(0, -y0)
         pad_right, pad_bottom = max(0, x1 - width), max(0, y1 - height)
