@@ -690,6 +690,7 @@ class HumanProWindow(QMainWindow):
             for index in range(self.queue.count())
         ]
         self.queue_count.setText(f"МАСКА  /  {len(self.batch_files)} ФОТО")
+        self._highlight_queue_selection()
         self._update_run_state()
 
     def dragEnterEvent(self, event: object) -> None:
