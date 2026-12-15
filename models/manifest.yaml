@@ -1,9 +1,14 @@
-schema_version: 2
+schema_version: 3
 distribution_policy:
-  installer_contains_model_weights: false
-  install_location: "%APPDATA%/HumanPro/models"
-  download_policy: "HTTPS download on demand; pinned SHA-256; atomic .part replacement"
-  offline_policy: "Previously downloaded verified models remain available offline"
+  build_type: personal_research
+  installer_contains_model_weights: true
+  included_model_weights:
+    - face_landmarker.task
+    - selfie_segmenter.tflite
+  install_location: "models/ inside the application bundle"
+  fallback_cache: "%APPDATA%/HumanPro/models"
+  download_policy: "Only download a missing runtime asset; HTTPS and pinned SHA-256"
+  offline_policy: "The two runtime models work offline from the installed bundle"
 
 runtime_assets:
   - id: face_landmarker
@@ -13,9 +18,8 @@ runtime_assets:
     license: Apache-2.0
     sha256: 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
     max_bytes: 31457280
-    status: downloaded_on_demand_and_hash_verified
+    bundled: true
 
-models:
   - id: selfie_segmentation
     file: selfie_segmenter.tflite
     role: person_segmentation
@@ -24,43 +28,87 @@ models:
     license: Apache-2.0 (Google MediaPipe model card)
     sha256: 191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b
     max_bytes: 4194304
-    input_contract: RGB 256x256; model tensor metadata is validated at runtime
-    output_contract: foreground/person probability mask; adapter accepts one-channel probabilities/logits
-    status: downloaded_on_demand_and_hash_verified
+    bundled: true
 
   - id: blazeface
     file: blazeface.tfl
     role: face_detection
     source: user_supplied_bundle
-    sha256: 4f25cc142e96b5f21b3236d2166c2e662920681f1d23942d2510e98c8af6ecdc
-    status: not_required_separate_model; Face Landmarker task already includes face detection
+    status: not_bundled_redundant_face_landmarker_includes_detection
 
   - id: face_contours
     file: contours.tfl
     role: face_landmarks_or_contours
     source: user_supplied_bundle
-    sha256: 84160bc0c4a749517e62f93cb2c68ab8ff49de571f70eb6d160254ca9a0789c0
-    status: inspect_only; MediaPipe Face Landmarker supplies dense landmarks
+    status: not_bundled_redundant_face_landmarker_has_dense_landmarks
 
   - id: fssd_25_v2
     file: fssd_25_8bit_v2.tflite
     role: face_detection
-    source: user_supplied_bundle
-    sha256: d8abae91b0e0af52573c38cbb0a39e34905d4a36cfe54ad59a2fe98351c7f3b4
     anchors: fssd_anchors_v2.pb
-    status: inspect_only; redundant until a validated accuracy/performance advantage is demonstrated
+    source: user_supplied_bundle
+    status: not_bundled_not_used_by_current_pipeline
 
   - id: fssd_medium_v5
     file: fssd_medium_8bit_v5.tflite
     role: face_detection
-    source: user_supplied_bundle
-    sha256: ae2fa78e29441438e16104b815522660afb139ebf683e51672cadf88d6089ff8
     anchors: fssd_anchors_v5.pb
-    status: inspect_only; redundant until a validated accuracy/performance advantage is demonstrated
+    source: user_supplied_bundle
+    status: not_bundled_not_used_by_current_pipeline
 
   - id: retouch
     file: retouch.tflite
     role: image_inpainting_or_retouch
     source: user_supplied_bundle
-    sha256: c54200d1aace2f826d4444c36afe440b7f71d5a8d31610e9166444bb40153d44
-    status: blocked_pending_model_card_license_and_tensor_contract_verification
+    status: quarantined_missing_model_card_and_verified_tensor_contract
+
+research_models:
+  - id: codeformer
+    stage: M4
+    file: codeformer.pth
+    license_code: S-Lab-1.0
+    license_weights: non-commercial
+    research_use: true
+    commercial_use: false
+    verified: false
+    status: not_bundled_missing_source_url_and_pinned_sha256
+
+  - id: gfpgan-v1.4
+    stage: M4
+    file: GFPGANv1.4.pth
+    license_code: Apache-2.0
+    license_weights: non-commercial (StyleGAN2-NC and FFHQ)
+    research_use: true
+    commercial_use: false
+    verified: false
+    status: not_bundled_missing_source_url_and_pinned_sha256
+
+  - id: realesrgan-x2
+    stage: M4
+    file: RealESRGAN_x2plus.pth
+    license_code: BSD-3-Clause
+    license_weights: unknown
+    research_use: unknown
+    commercial_use: unknown
+    verified: false
+    status: blocked_until_weight_license_and_source_verified
+
+  - id: bisenet-face-parsing
+    stage: M3
+    file: resnet18.pth
+    license_code: unknown
+    license_weights: non-commercial (CelebAMask-HQ)
+    research_use: true
+    commercial_use: false
+    verified: false
+    status: blocked_until_exact_checkpoint_license_verified
+
+  - id: arcface-insightface
+    stage: M4
+    file: w600k_r50.onnx
+    license_code: MIT
+    license_weights: non-commercial (InsightFace model zoo)
+    research_use: true
+    commercial_use: false
+    verified: false
+    status: not_bundled_missing_source_url_and_pinned_sha256
