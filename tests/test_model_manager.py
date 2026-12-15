@@ -31,3 +31,39 @@ def test_sha256_streaming_hash(tmp_path: Path) -> None:
     payload = b"HumanPro model cache test" * 100
     path.write_bytes(payload)
     assert sha256_file(path) == hashlib.sha256(payload).hexdigest()
+
+
+def test_task_zip_signature_with_two_byte_prefix(tmp_path: Path) -> None:
+    data = b"\\x00\\x00PK\\x03\\x04model"
+    path = tmp_path / "face_landmarker.task"
+    path.write_bytes(data)
+    asset = {
+        "max_bytes": len(data) + 1,
+        "signature": b"PK",
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    assert _is_valid(path, asset)
+
+
+def test_tflite_flatbuffer_signature_after_root_offset(tmp_path: Path) -> None:
+    data = b"\\x1c\\x00\\x00\\x00TFL3model"
+    path = tmp_path / "segmenter.tflite"
+    path.write_bytes(data)
+    asset = {
+        "max_bytes": len(data) + 1,
+        "signature": b"TFL3",
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    assert _is_valid(path, asset)
+
+
+def test_rejects_signature_outside_header_window(tmp_path: Path) -> None:
+    data = b"123456789PKmodel"
+    path = tmp_path / "invalid.task"
+    path.write_bytes(data)
+    asset = {
+        "max_bytes": len(data) + 1,
+        "signature": b"PK",
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    assert not _is_valid(path, asset)
