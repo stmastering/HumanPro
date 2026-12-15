@@ -34,14 +34,11 @@ Independent local-first Windows portrait editor. FaceApp is used only as a publi
 - UI uses a dark neutral palette and essential buttons only; Lightroom is a visual mood reference, not a source of assets or copied UI.
 
 ## Planned stages
-- M0: repo, architecture, packaging and CI.
-- M1: image document, UI, classical retouch, tests.
-- M1.5: high-resolution tiled processing and image proxy preview.
-- M1.6: worker-based batch queue and persistent scheduled-task definitions.
-- M2: model inspection and TFLite/ONNX adapter contracts; no model is activated until tensor metadata is validated.
-- M3: face detection, landmarks and semantic masks.
-- M4: skin retouch, eye/teeth tools, presets, undo/redo and recipe JSON.
-- M5: Nikon/Canon RAW develop adapter, Windows release, benchmark suite and installer/portable package.
+- M0–M1.6: application foundation, UI, classical masked retouch, proxy preview and batch queue.
+- M2: pinned model registry and LiteRT runtime integration (face detection/landmarks + person segmentation are now active).
+- M3: semantic face parsing, defect maps and region-specific masks.
+- M4: texture-preserving skin retouch, presets, undo/redo and recipe JSON.
+- M5: validated Nikon/Canon RAW adapter, benchmark suite and Windows release.
 
 ## Model policy
 Every model entry must record source, code license, weight license, training dataset, pinned revision, SHA-256, runtime, input/output tensor contract and usage verdict. Unknown fields remain TODO(verify). Android ELF .so files are not treated as Windows libraries.
@@ -55,12 +52,13 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 
 ## Face-aware retouch and viewport
 
-- MediaPipe Tasks Face Landmarker runs locally on a maximum 1280 px analysis proxy. The bundled official task model includes face detection and 478 facial landmarks; the adapter returns a feathered face-oval mask.
-- Eye and lip landmark regions are removed from the smoothing mask. The mask is resized to source resolution for full-resolution tiled export.
-- OpenCV bilateral smoothing is blended per tile using the mask, so pixels outside the detected face region remain unchanged.
-- Optional person segmentation is provided by the user's ML Kit selfie-segmentation TFLite file through LiteRT's Python Interpreter. Its model card specifies RGB float input normalized to [0,1] and two output channels (background/person); the adapter applies softmax and selects the person channel. The person mask is intersected with the face mask. Model import extracts only the known filename from the selected ZIP and checks the TFLite magic header. The official ML Kit model card states Apache 2.0 licensing.
-- Mouse wheel scales the preview from 10% to 800%; holding Space while dragging with the left mouse button pans the image.
-- The model weights are user-imported at runtime and are not committed or included in the distributable installer. The archive's remaining models are still inspect-only pending independent tensor-contract, accuracy and license validation.
+- MediaPipe Tasks Face Landmarker runs locally on a maximum 1280 px analysis proxy. Its task bundle includes face detection and 478 facial landmarks; the adapter returns a feathered face-oval mask.
+- Eye and lip landmark regions are removed from the smoothing mask. The mask is resized to source resolution for full-resolution export.
+- The Google MediaPipe Selfie Segmenter is executed through LiteRT. Its person mask is intersected with the face mask before the retouch blend.
+- The current effect is OpenCV bilateral smoothing blended through the mask. This is not semantic skin parsing or neural inpainting.
+- Both model assets are downloaded on demand from pinned official Google Storage URLs, checked against SHA-256 and file signatures, then cached in `%APPDATA%\\HumanPro\\models`. No model weights are bundled in the installer. Verified cached models work offline.
+- Separate BlazeFace/FSSD files are not needed by the current pipeline. `contours.tfl` is superseded by Face Landmarker landmarks. `retouch.tflite` remains disabled until its model card, license and tensor contract are verified.
+- Mouse wheel scales the preview from 10% to 800%; left-drag pans the image.
 
 
 ## Responsive preview pipeline
