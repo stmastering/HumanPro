@@ -1,40 +1,12 @@
 from __future__ import annotations
 
-import sys
-import zipfile
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-SEGMENTATION_FILENAME = (
-    "selfiesegmentation_mlkit-256x256-2021_01_19-v1215.f16.tflite"
-)
-
-
-def import_model_archive(archive_path: Path, model_dir: Path) -> Path:
-    """Safely extract the known person-segmentation model from the user's ZIP."""
-    model_dir.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(archive_path) as archive:
-        matches = [
-            item for item in archive.infolist()
-            if Path(item.filename).name == SEGMENTATION_FILENAME and not item.is_dir()
-        ]
-        if len(matches) != 1:
-            raise ValueError(f"В архиве не найдена ровно одна модель {SEGMENTATION_FILENAME}")
-        info = matches[0]
-        if info.file_size > 32 * 1024 * 1024:
-            raise ValueError("Файл модели превышает допустимый размер")
-        data = archive.read(info)
-    if len(data) < 8 or data[4:8] != b"TFL3":
-        raise ValueError("Файл не является корректной TFLite-моделью")
-    destination = model_dir / SEGMENTATION_FILENAME
-    destination.write_bytes(data)
-    return destination
-
-
 class LiteRTPersonSegmenter:
-    """Optional local person mask using the supplied MediaPipe selfie model."""
+    """Local person mask using the pinned Google MediaPipe LiteRT model."""
 
     def __init__(self, model_path: Path) -> None:
         try:
@@ -86,7 +58,7 @@ class LiteRTPersonSegmenter:
 
 
 def person_probability(output: np.ndarray) -> np.ndarray:
-    """Convert ML Kit's background/person logits to foreground probabilities."""
+    """Convert person-segmentation logits or probabilities to a foreground mask."""
     tensor = np.asarray(output, dtype=np.float32)
     if tensor.ndim == 4 and tensor.shape[0] == 1 and tensor.shape[-1] == 2:
         logits = tensor[0]
@@ -109,14 +81,6 @@ def person_probability(output: np.ndarray) -> np.ndarray:
     return np.clip(mask, 0.0, 1.0)
 
 
-FACE_LANDMARKER_FILENAME = "face_landmarker.task"
-
-
-def bundled_asset_path(filename: str) -> Path:
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
-    return base / filename
-
-
 class FaceMasker:
     """MediaPipe Tasks Face Landmarker -> feathered face-region mask."""
 
@@ -132,7 +96,7 @@ class FaceMasker:
         402, 317, 14, 87, 178, 88, 95, 78,
     )
 
-    def __init__(self, model_path: Path | None = None) -> None:
+    def __init__(self, model_path: Path) -> None:
         try:
             import mediapipe as mp
             from mediapipe.tasks import python as mp_python
@@ -142,7 +106,7 @@ class FaceMasker:
                 "Модуль распознавания лица MediaPipe Tasks не установлен."
             ) from exc
         self._mp = mp
-        self._model_path = model_path or bundled_asset_path(FACE_LANDMARKER_FILENAME)
+        self._model_path = model_path
         if not self._model_path.is_file():
             raise RuntimeError(
                 f"Не найдена модель распознавания лица: {self._model_path}"
