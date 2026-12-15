@@ -78,6 +78,7 @@ def build_displacement(
             weight, cx, cy, rx, ry = _frame_falloff(
                 xx, yy, operation["frame"], width, height,
             )
+            radius = min(rx, ry)
         else:
             cx, cy = _point(operation.get("center", (0.5, 0.5)), width, height)
             radius = float(np.clip(_number(operation, "radius", 0.18), 0.005, 1.0)) * edge
