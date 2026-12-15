@@ -130,13 +130,14 @@ def apply_body_warp(
         source, map_x, map_y, interpolation=cv2.INTER_CUBIC,
         borderMode=cv2.BORDER_REPLICATE,
     )
+    if not lock_background:
+        return warped
     alpha = np.clip(mask.astype(np.float32) / 255.0, 0.0, 1.0)
-    if lock_background:
-        moved_mask = cv2.remap(
-            alpha, map_x, map_y, interpolation=cv2.INTER_LINEAR,
-            borderMode=cv2.BORDER_CONSTANT, borderValue=0,
-        )
-        alpha = moved_mask
+    moved_mask = cv2.remap(
+        alpha, map_x, map_y, interpolation=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT, borderValue=0,
+    )
+    alpha = moved_mask
     feather_px = max(0.0, float(feather) * min(width, height))
     if feather_px > 0:
         blur = max(0.1, feather_px / 2.0)
