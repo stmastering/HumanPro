@@ -30,6 +30,28 @@ def _falloff(x: np.ndarray, y: np.ndarray, cx: float, cy: float,
     return inside * inside * (3.0 - 2.0 * inside)
 
 
+def _frame_falloff(
+    x: np.ndarray, y: np.ndarray, frame: object, width: int, height: int,
+) -> tuple[np.ndarray, float, float, float, float]:
+    bounds = np.asarray(frame, dtype=np.float32).reshape(-1)
+    if bounds.size != 4 or not np.isfinite(bounds).all():
+        raise ValueError("frame must contain four finite normalized coordinates")
+    x0, y0, x1, y1 = np.clip(bounds, 0.0, 1.0)
+    if x1 - x0 < 0.01 or y1 - y0 < 0.01:
+        raise ValueError("reshape frame must be at least 1% of image size")
+    left, top, right, bottom = x0 * width, y0 * height, x1 * width, y1 * height
+    cx, cy = (left + right) * 0.5, (top + bottom) * 0.5
+    rx, ry = (right - left) * 0.5, (bottom - top) * 0.5
+    # Full influence inside the adjustable frame, with a smooth fade outside.
+    nx = np.maximum(np.maximum(left - x, x - right), 0.0) / max(1.0, rx * 0.55)
+    ny = np.maximum(np.maximum(top - y, y - bottom), 0.0) / max(1.0, ry * 0.55)
+    distance = np.maximum(nx, ny)
+    fade = np.clip(1.0 - distance, 0.0, 1.0)
+    weight = fade * fade * (3.0 - 2.0 * fade)
+    weight[(x >= left) & (x <= right) & (y >= top) & (y <= bottom)] = 1.0
+    return weight.astype(np.float32), cx, cy, rx, ry
+
+
 def build_displacement(
     shape: tuple[int, int],
     operations: Iterable[Mapping[str, object]],
@@ -52,12 +74,17 @@ def build_displacement(
         kind = str(operation.get("type", "")).lower()
         if kind not in {"push", "slim", "size", "width", "tall", "enlarge", "recovery"}:
             raise ValueError(f"unsupported body reshape operation: {kind}")
-        cx, cy = _point(operation.get("center", (0.5, 0.5)), width, height)
-        radius = float(np.clip(_number(operation, "radius", 0.18), 0.005, 1.0)) * edge
-        rx = float(np.clip(_number(operation, "radius_x", radius / edge), 0.005, 1.0)) * edge
-        ry = float(np.clip(_number(operation, "radius_y", radius / edge), 0.005, 1.0)) * edge
+        if "frame" in operation:
+            weight, cx, cy, rx, ry = _frame_falloff(
+                xx, yy, operation["frame"], width, height,
+            )
+        else:
+            cx, cy = _point(operation.get("center", (0.5, 0.5)), width, height)
+            radius = float(np.clip(_number(operation, "radius", 0.18), 0.005, 1.0)) * edge
+            rx = float(np.clip(_number(operation, "radius_x", radius / edge), 0.005, 1.0)) * edge
+            ry = float(np.clip(_number(operation, "radius_y", radius / edge), 0.005, 1.0)) * edge
+            weight = _falloff(xx, yy, cx, cy, rx, ry)
         strength = float(np.clip(_number(operation, "strength", 0.25), -1.0, 1.0))
-        weight = _falloff(xx, yy, cx, cy, rx, ry)
         ox, oy = xx - cx, yy - cy
 
         if kind == "push":
