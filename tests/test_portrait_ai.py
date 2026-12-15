@@ -37,7 +37,7 @@ def test_face_landmarker_runtime_detects_no_face_in_blank_frame():
     model = Path("build_models/face_landmarker.task")
     if not model.is_file():
         pytest.skip("CI runtime model not staged")
-    masker = FaceMasker(model)
+    masker = FaceMasker(model, Path("build_models/resnet18_v2.onnx"))
     try:
         mask = masker.mask(np.zeros((64, 64, 3), dtype=np.uint8))
     finally:
@@ -118,3 +118,15 @@ def test_bisenet_parser_uses_skin_nose_and_neck_classes():
     assert labels.shape == (256, 384)
     assert labels.dtype == np.uint8
     assert set(np.unique(labels)) == {1, 4, 10, 14}
+
+
+def test_bisenet_onnx_runtime_smoke():
+    model = Path("build_models/resnet18_v2.onnx")
+    if not model.is_file():
+        pytest.skip("CI BiSeNet model not staged")
+    parser = BiSeNetFaceParser(model)
+    labels = parser.predict_labels(np.zeros((256, 384, 3), dtype=np.uint8))
+    assert labels.shape == (256, 384)
+    assert labels.dtype == np.uint8
+    assert int(labels.min()) >= 0
+    assert int(labels.max()) <= 18
