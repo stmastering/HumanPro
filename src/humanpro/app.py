@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from humanpro.image_ops import soften_image
+from humanpro.image_ops import blend_masked_preview, soften_image
 from humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
@@ -230,7 +230,8 @@ class BatchWorker(QThread):
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
                     mask = prepare_mask(image, masker, segmenter)
-                    result = soften_image(image, self.strength, mask=mask)
+                    smooth = soften_image(image, 100)
+                    result = blend_masked_preview(image, smooth, mask, self.strength)
                     destination = self.output_dir / f"{source_path.stem}_humanpro.png"
                     if not cv2.imwrite(str(destination), result):
                         raise OSError("Could not write output")
@@ -544,15 +545,10 @@ class HumanProWindow(QMainWindow):
             return
         if self.preview_mask is None or self.preview_smooth is None:
             return
-        alpha = (
-            self.preview_mask.astype(np.float32) / 255.0
-            * (self.strength.value() / 100.0 * 0.65)
-        )[..., None]
-        mixed = (
-            self.preview_original.astype(np.float32) * (1.0 - alpha)
-            + self.preview_smooth.astype(np.float32) * alpha
+        self.preview_result = blend_masked_preview(
+            self.preview_original, self.preview_smooth, self.preview_mask,
+            self.strength.value(),
         )
-        self.preview_result = np.clip(np.rint(mixed), 0, 255).astype(np.uint8)
         if self.show_mask:
             self._show(cv2.cvtColor(self.preview_mask, cv2.COLOR_GRAY2BGR))
         else:
@@ -605,15 +601,9 @@ class HumanProWindow(QMainWindow):
             self._ensure_ai()
             mask = prepare_mask(self.original, self.face_masker, self.segmenter)
             smooth = soften_image(self.original, 100)
-            alpha = (
-                mask.astype(np.float32) / 255.0
-                * (self.strength.value() / 100.0 * 0.65)
-            )[..., None]
-            mixed = (
-                self.original.astype(np.float32) * (1.0 - alpha)
-                + smooth.astype(np.float32) * alpha
+            result = blend_masked_preview(
+                self.original, smooth, mask, self.strength.value()
             )
-            result = np.clip(np.rint(mixed), 0, 255).astype(np.uint8)
             if not cv2.imwrite(filename, result):
                 raise OSError("Не удалось записать файл")
         except (OSError, ValueError, cv2.error, RuntimeError) as exc:
