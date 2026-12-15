@@ -163,17 +163,25 @@ class PreviewWorker(QThread):
         self.image = image
         self.model_path = model_path
         self.generation = generation
+        self._cancel_requested = False
+
+    def cancel(self) -> None:
+        self._cancel_requested = True
 
     def run(self) -> None:
         masker = None
         try:
             masker = FaceMasker()
+            if self._cancel_requested:
+                return
             segmenter = (
                 LiteRTPersonSegmenter(self.model_path)
                 if self.model_path is not None and self.model_path.is_file()
                 else None
             )
             mask = prepare_mask(self.image, masker, segmenter)
+            if self._cancel_requested:
+                return
             smooth = soften_image(self.image, 100)
             self.completed.emit(self.generation, mask, smooth)
         except (RuntimeError, OSError, ValueError, cv2.error) as exc:
@@ -432,6 +440,8 @@ class HumanProWindow(QMainWindow):
         self.export_button.setEnabled(True)
         self.compare_button.setEnabled(False)
         self.mask_button.setEnabled(False)
+        for worker in self.preview_workers:
+            worker.cancel()
         self.preview_generation += 1
         generation = self.preview_generation
         self.status.setText(
@@ -468,6 +478,7 @@ class HumanProWindow(QMainWindow):
 
     def _cleanup_preview_workers(self) -> None:
         self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
+
     def choose_output_dir(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Папка экспорта")
         if folder:
@@ -524,13 +535,13 @@ class HumanProWindow(QMainWindow):
             QMessageBox.warning(self, "HumanPro", "Не удалось открыть файл.")
             return
         self._load_image_array(Path(filename), image)
+
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
 
     def render(self, *_: object) -> None:
         if self.preview_original is None:
             return
-        self._ensure_ai()
         if self.preview_mask is None or self.preview_smooth is None:
             return
         alpha = (
