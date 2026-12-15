@@ -394,7 +394,7 @@ class HumanProWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("HumanPro")
         self.resize(1240, 800)
-        self.setMinimumSize(900, 620)
+        self.setMinimumSize(900, 720)
         self.setAcceptDrops(True)
         self.original: np.ndarray | None = None
         self.preview_original: np.ndarray | None = None
@@ -716,7 +716,7 @@ class HumanProWindow(QMainWindow):
         self.preview_worker.finished.connect(self._cleanup_preview_workers)
         self.preview_worker.start()
 
-    def _preview_ready(self, generation: int, mask: np.ndarray, person_mask: np.ndarray, smooth: np.ndarray) -> None:
+    def _preview_ready(self, generation: int, mask: np.ndarray, person_mask: np.ndarray | None, smooth: np.ndarray) -> None:
         if generation != self.preview_generation:
             return
         self.preview_mask = mask
@@ -866,7 +866,14 @@ class HumanProWindow(QMainWindow):
         self.add_button.setEnabled(False)
         self.queue.setEnabled(False)
         self.export_button.setEnabled(False)
+        self.output_button.setEnabled(False)
+        self.run_button.setEnabled(False)
         self.strength.setEnabled(False)
+        self.body_toggle.setEnabled(False)
+        self.body_strength.setEnabled(False)
+        self.lock_background.setEnabled(False)
+        self.body_undo_button.setEnabled(False)
+        self.body_clear_button.setEnabled(False)
         self.status.setText("Экспорт исходного разрешения в фоновом потоке…")
         self.export_worker = ExportWorker(
             self.original,
@@ -884,7 +891,16 @@ class HumanProWindow(QMainWindow):
         self.add_button.setEnabled(True)
         self.queue.setEnabled(True)
         self.export_button.setEnabled(self.original is not None)
+        self.output_button.setEnabled(True)
         self.strength.setEnabled(True)
+        self._update_run_state()
+        body_available = self.preview_person_mask is not None
+        self.body_toggle.setEnabled(body_available)
+        body_enabled = body_available and self.body_toggle.isChecked()
+        self.body_strength.setEnabled(body_enabled)
+        self.lock_background.setEnabled(body_enabled)
+        self.body_undo_button.setEnabled(body_enabled and bool(self.body_operations))
+        self.body_clear_button.setEnabled(body_enabled and bool(self.body_operations))
 
     def _export_succeeded(self, message: str) -> None:
         self._finish_export_ui()
