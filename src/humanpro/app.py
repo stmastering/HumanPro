@@ -382,6 +382,8 @@ class HumanProWindow(QMainWindow):
             self._load_image_array(path, image)
 
     def _load_image_array(self, path: Path, image: np.ndarray) -> None:
+        self.preview.zoom = 1.0
+        self.preview.offset = QPointF(0.0, 0.0)
         self.original = np.ascontiguousarray(image)
         self.image_path = path
         self.show_original = False
@@ -571,7 +573,16 @@ class HumanProWindow(QMainWindow):
         try:
             self._ensure_ai()
             mask = prepare_mask(self.original, self.face_masker, self.segmenter)
-            result = soften_image(self.original, self.strength.value(), mask=mask)
+            smooth = soften_image(self.original, 100)
+            alpha = (
+                mask.astype(np.float32) / 255.0
+                * (self.strength.value() / 100.0 * 0.65)
+            )[..., None]
+            mixed = (
+                self.original.astype(np.float32) * (1.0 - alpha)
+                + smooth.astype(np.float32) * alpha
+            )
+            result = np.clip(np.rint(mixed), 0, 255).astype(np.uint8)
             if not cv2.imwrite(filename, result):
                 raise OSError("Не удалось записать файл")
         except (OSError, ValueError, cv2.error, RuntimeError) as exc:
