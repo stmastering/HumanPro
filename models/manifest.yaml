@@ -1,0 +1,97 @@
+schema_version: 1
+models:
+  - id: blazeface
+    file: blazeface.tfl
+    role: face_detection
+    runtime: TODO(verify)
+    source: user_supplied_bundle
+    code_license: TODO(verify)
+    weights_license: TODO(verify)
+    training_dataset: TODO(verify)
+    revision: TODO(verify)
+    sha256: TODO(verify)
+    input_contract: TODO(verify)
+    output_contract: TODO(verify)
+    status: inspect_only
+
+  - id: face_contours
+    file: contours.tfl
+    role: face_landmarks_or_contours
+    runtime: TODO(verify)
+    source: user_supplied_bundle
+    code_license: TODO(verify)
+    weights_license: TODO(verify)
+    training_dataset: TODO(verify)
+    revision: TODO(verify)
+    sha256: TODO(verify)
+    input_contract: TODO(verify)
+    output_contract: TODO(verify)
+    status: inspect_only
+
+  - id: retouch
+    file: retouch.tflite
+    role: image_retouch
+    runtime: TODO(verify)
+    source: user_supplied_bundle
+    code_license: TODO(verify)
+    weights_license: TODO(verify)
+    training_dataset: TODO(verify)
+    revision: TODO(verify)
+    sha256: TODO(verify)
+    input_contract: TODO(verify)
+    output_contract: TODO(verify)
+    status: inspect_only
+
+  - id: selfie_segmentation
+    file: selfiesegmentation_mlkit-256x256-2021_01_19-v1215.f16.tflite
+    role: person_segmentation
+    runtime: TODO(verify)
+    source: user_supplied_bundle
+    code_license: TODO(verify)
+    weights_license: TODO(verify)
+    training_dataset: TODO(verify)
+    revision: TODO(verify)
+    sha256: TODO(verify)
+    input_contract: TODO(verify)
+    output_contract: TODO(verify)
+    status: inspect_only
+
+  - id: fssd_25_v2
+    file: fssd_25_8bit_v2.tflite
+    role: face_detection
+    runtime: TODO(verify)
+    source: user_supplied_bundle
+    code_license: TODO(verify)
+    weights_license: TODO(verify)
+    training_dataset: TODO(verify)
+    revision: TODO(verify)
+    sha256: TODO(verify)
+    input_contract: TODO(verify)
+    output_contract: TODO(verify)
+    status: inspect_only
+
+  - id: fssd_medium_v5
+    file: fssd_medium_8bit_v5.tflite
+    role: face_detection
+    runtime: TODO(verify)
+    source: user_supplied_bundle
+    code_license: TODO(verify)
+    weights_license: TODO(verify)
+    training_dataset: TODO(verify)
+    revision: TODO(verify)
+    sha256: TODO(verify)
+    input_contract: TODO(verify)
+    output_contract: TODO(verify)
+    status: inspect_only
+
+  - id: gender_classifier
+    file: gender.tflite
+    role: classification
+    runtime: TODO(verify)
+    source: user_supplied_bundle
+    code_license: TODO(verify)
+    weights_license: TODO(verify)
+    training_dataset: TODO(verify)
+    revision: TODO(verify)
+    sha256: TODO(verify)
+    status: excluded_from_v1
