@@ -192,7 +192,7 @@ class BatchWorker(QThread):
             masker = FaceMasker()
             if self.model_path and self.model_path.is_file():
                 segmenter = LiteRTPersonSegmenter(self.model_path)
-        except Exception:
+        except (RuntimeError, OSError, ValueError, cv2.error):
             failed += len(self.files)
             self.finished_ok.emit(0, failed, "failed: AI runtime unavailable")
             return
@@ -338,7 +338,7 @@ class HumanProWindow(QMainWindow):
         try:
             self.segmenter = LiteRTPersonSegmenter(self.model_path)
             self.status.setText("AI-сегментация подключена • LiteRT CPU")
-        except Exception as exc:
+        except (RuntimeError, OSError, ValueError, cv2.error) as exc:
             self.segmenter = None
             self.status.setText(f"Модель сегментации не загружена: {exc}")
 
@@ -443,7 +443,7 @@ class HumanProWindow(QMainWindow):
         try:
             self._ensure_ai()
             self.render()
-        except Exception as exc:
+        except (RuntimeError, OSError, ValueError, cv2.error) as exc:
             QMessageBox.warning(self, "HumanPro", f"Не удалось запустить распознавание лица: {exc}")
             return
         self.status.setText(
