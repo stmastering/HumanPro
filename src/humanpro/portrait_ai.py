@@ -7,22 +7,19 @@ import numpy as np
 
 
 class LiteRTPersonSegmenter:
-    """Local person mask using the pinned Google MediaPipe LiteRT model."""
+    """Local person mask for optional body reshaping."""
 
     def __init__(self, model_path: Path) -> None:
         try:
             from ai_edge_litert.interpreter import Interpreter
         except ImportError as exc:
-            raise RuntimeError(
-                "LiteRT не установлен. Переустановите HumanPro или запустите "
-                "pip install ai-edge-litert."
-            ) from exc
+            raise RuntimeError("LiteRT не установлен. Переустановите HumanPro.") from exc
         self.interpreter = Interpreter(model_path=str(model_path), num_threads=4)
         self.interpreter.allocate_tensors()
         self.inputs = self.interpreter.get_input_details()
         self.outputs = self.interpreter.get_output_details()
-        if len(self.inputs) != 1 or len(self.outputs) < 1:
-            raise RuntimeError("Неожиданная структура входов/выходов модели сегментации")
+        if len(self.inputs) != 1 or not self.outputs:
+            raise RuntimeError("Неожиданная структура модели сегментации человека")
         shape = self.inputs[0]["shape"]
         if len(shape) != 4 or shape[0] != 1 or shape[-1] != 3:
             raise RuntimeError(f"Неподдерживаемая форма входа модели: {shape}")
@@ -35,8 +32,7 @@ class LiteRTPersonSegmenter:
     def predict(self, bgr: np.ndarray) -> np.ndarray:
         resized = cv2.resize(
             cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB),
-            (self.input_width, self.input_height),
-            interpolation=cv2.INTER_AREA,
+            (self.input_width, self.input_height), interpolation=cv2.INTER_AREA,
         )
         detail = self.inputs[0]
         dtype = detail["dtype"]
@@ -52,28 +48,24 @@ class LiteRTPersonSegmenter:
             ).astype(dtype)
         self.interpreter.set_tensor(detail["index"], tensor[None, ...])
         self.interpreter.invoke()
-        output = self.interpreter.get_tensor(self.outputs[0]["index"])
-        mask = person_probability(output)
+        mask = person_probability(self.interpreter.get_tensor(self.outputs[0]["index"]))
         return cv2.resize(mask, (bgr.shape[1], bgr.shape[0]), interpolation=cv2.INTER_LINEAR)
 
 
-
 def person_probability(output: np.ndarray) -> np.ndarray:
-    """Convert person-segmentation logits or probabilities to a foreground mask."""
     tensor = np.asarray(output, dtype=np.float32)
     if tensor.ndim == 4 and tensor.shape[0] == 1 and tensor.shape[-1] == 2:
         logits = tensor[0]
-        logits = logits - np.max(logits, axis=-1, keepdims=True)
+        logits -= np.max(logits, axis=-1, keepdims=True)
         probabilities = np.exp(logits)
         probabilities /= np.sum(probabilities, axis=-1, keepdims=True)
         return np.clip(probabilities[..., 1], 0.0, 1.0)
     if tensor.ndim == 4 and tensor.shape[0] == 1 and tensor.shape[1] == 2:
         logits = np.moveaxis(tensor[0], 0, -1)
-        logits = logits - np.max(logits, axis=-1, keepdims=True)
+        logits -= np.max(logits, axis=-1, keepdims=True)
         probabilities = np.exp(logits)
         probabilities /= np.sum(probabilities, axis=-1, keepdims=True)
         return np.clip(probabilities[..., 1], 0.0, 1.0)
-
     mask = np.squeeze(tensor)
     if mask.ndim != 2:
         raise RuntimeError(f"Неожиданная форма маски сегментации: {tensor.shape}")
@@ -82,123 +74,150 @@ def person_probability(output: np.ndarray) -> np.ndarray:
     return np.clip(mask, 0.0, 1.0)
 
 
+class BiSeNetFaceParser:
+    """BiSeNet ResNet18 v2 semantic face parsing through ONNX Runtime CPU."""
 
-def exclude_lip_contours(
-    face_mask: np.ndarray,
-    lip_polygons: list[np.ndarray],
-    guard_width: int,
-) -> np.ndarray:
-    """Remove lips plus a narrow safety margin from a feathered face mask."""
-    if face_mask.ndim != 2:
-        raise ValueError("Ожидается одноканальная маска лица")
-    guard = np.zeros_like(face_mask, dtype=np.uint8)
-    for polygon in lip_polygons:
-        points = np.asarray(polygon, dtype=np.int32).reshape(-1, 2)
-        if len(points) >= 3:
-            cv2.fillPoly(guard, [cv2.convexHull(points)], 255)
-    width = max(3, int(guard_width) | 1)
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (width, width))
-    guard = cv2.dilate(guard, kernel)
-    result = face_mask.copy()
-    result[guard > 0] = 0
-    return result
+    INPUT_SIZE = 512
+    SKIN_CLASSES = (1, 10, 14)  # skin, nose, neck
+    EAR_CLASSES = (7, 8)
+
+    def __init__(self, model_path: Path, session=None) -> None:
+        try:
+            import onnxruntime as ort
+        except ImportError as exc:
+            raise RuntimeError("ONNX Runtime не установлен.") from exc
+        if session is None:
+            if not model_path.is_file():
+                raise RuntimeError(f"Не найдена модель сегментации кожи: {model_path}")
+            options = ort.SessionOptions()
+            options.intra_op_num_threads = 4
+            options.inter_op_num_threads = 1
+            options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            session = ort.InferenceSession(
+                str(model_path), sess_options=options, providers=["CPUExecutionProvider"]
+            )
+        self.session = session
+        self.input_name = self.session.get_inputs()[0].name
+        self.output_name = self.session.get_outputs()[0].name
+        shape = self.session.get_inputs()[0].shape
+        if len(shape) != 4 or shape[1] != 3 or shape[2] != 512 or shape[3] != 512:
+            raise RuntimeError(f"Неподдерживаемая форма входа BiSeNet: {shape}")
+        self.mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        self.std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+    def predict_labels(self, bgr: np.ndarray) -> np.ndarray:
+        rgb = cv2.cvtColor(
+            cv2.resize(bgr, (self.INPUT_SIZE, self.INPUT_SIZE), interpolation=cv2.INTER_LINEAR),
+            cv2.COLOR_BGR2RGB,
+        ).astype(np.float32) / 255.0
+        tensor = ((rgb - self.mean) / self.std).transpose(2, 0, 1)[None, ...]
+        output = self.session.run([self.output_name], {self.input_name: tensor})[0]
+        logits = np.asarray(output)
+        if logits.ndim != 4 or logits.shape[0] != 1 or logits.shape[1] != 19:
+            raise RuntimeError(f"Неожиданная форма выхода BiSeNet: {logits.shape}")
+        labels = logits[0].argmax(axis=0).astype(np.uint8)
+        return cv2.resize(
+            labels, (bgr.shape[1], bgr.shape[0]), interpolation=cv2.INTER_NEAREST
+        )
 
 
 class FaceMasker:
-    """MediaPipe Tasks Face Landmarker -> feathered face-region mask."""
+    """Face Landmarker for crop localization + dense BiSeNet skin/neck parsing."""
 
-    _OVAL = (
-        10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365,
-        379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93,
-        234, 127, 162, 21, 54, 103, 67, 109,
-    )
-    _LEFT_EYE = (33, 160, 158, 133, 153, 144, 145, 163, 7, 246, 161, 159, 157, 173)
-    _RIGHT_EYE = (362, 385, 387, 263, 373, 380, 374, 390, 249, 466, 388, 386, 384, 398)
-    _LEFT_BROW = (336, 296, 334, 293, 300, 285, 295, 282, 283, 276)
-    _RIGHT_BROW = (70, 63, 105, 66, 107, 55, 65, 52, 53, 46)
-    _LIPS = (
-        61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 308, 324, 318,
-        402, 317, 14, 87, 178, 88, 95, 78,
-    )
+    _EYE_BROW_LIP_LABELS = (2, 3, 4, 5, 6, 9, 11, 12, 13)
 
-    def __init__(self, model_path: Path) -> None:
+    def __init__(self, model_path: Path, parsing_model_path: Path | None = None) -> None:
         try:
             import mediapipe as mp
             from mediapipe.tasks import python as mp_python
             from mediapipe.tasks.python import vision
         except ImportError as exc:
             raise RuntimeError(
-                "Не удалось импортировать MediaPipe Face Landmarker "
-                f"({type(exc).__name__}: {exc}). Проверьте комплектность сборки HumanPro."
+                f"Не удалось импортировать MediaPipe Face Landmarker ({type(exc).__name__}: {exc})."
             ) from exc
+        if parsing_model_path is None:
+            raise RuntimeError("Для ретуши требуется BiSeNet ResNet18 v2 ONNX.")
         self._mp = mp
-        self._model_path = model_path
-        if not self._model_path.is_file():
-            raise RuntimeError(
-                f"Не найдена модель распознавания лица: {self._model_path}"
+        self._mesh = vision.FaceLandmarker.create_from_options(
+            vision.FaceLandmarkerOptions(
+                base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
+                running_mode=vision.RunningMode.IMAGE,
+                num_faces=8,
+                min_face_detection_confidence=0.5,
+                min_face_presence_confidence=0.5,
             )
-        options = vision.FaceLandmarkerOptions(
-            base_options=mp_python.BaseOptions(model_asset_path=str(self._model_path)),
-            running_mode=vision.RunningMode.IMAGE,
-            num_faces=8,
-            min_face_detection_confidence=0.5,
-            min_face_presence_confidence=0.5,
         )
-        self._mesh = vision.FaceLandmarker.create_from_options(options)
+        self.parser = BiSeNetFaceParser(parsing_model_path)
+
+    @staticmethod
+    def _face_crop(image: np.ndarray, landmarks) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+        height, width = image.shape[:2]
+        xs = np.array([point.x * width for point in landmarks], dtype=np.float32)
+        ys = np.array([point.y * height for point in landmarks], dtype=np.float32)
+        left, right = float(xs.min()), float(xs.max())
+        top, bottom = float(ys.min()), float(ys.max())
+        face_w, face_h = max(2.0, right - left), max(2.0, bottom - top)
+        side = max(2, int(round(max(face_w * 1.42, face_h * 1.58))))
+        center_x = (left + right) * 0.5
+        center_y = (top + bottom) * 0.5 + face_h * 0.16
+        x0 = int(round(center_x - side * 0.5))
+        y0 = int(round(center_y - side * 0.5))
+        x1, y1 = x0 + side, y0 + side
+        pad_left, pad_top = max(0, -x0), max(0, -y0)
+        pad_right, pad_bottom = max(0, x1 - width), max(0, y1 - height)
+        padded = cv2.copyMakeBorder(
+            image, pad_top, pad_bottom, pad_left, pad_right, cv2.BORDER_REPLICATE
+        )
+        crop = padded[y0 + pad_top:y1 + pad_top, x0 + pad_left:x1 + pad_left]
+        return crop, (x0, y0, x1, y1)
 
     def mask(self, bgr: np.ndarray) -> np.ndarray:
         height, width = bgr.shape[:2]
         scale = min(1.0, 1280.0 / max(width, height))
-        if scale < 1.0:
-            small = cv2.resize(
-                bgr, (round(width * scale), round(height * scale)),
-                interpolation=cv2.INTER_AREA,
-            )
-        else:
-            small = bgr
-        rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
-        mp_image = self._mp.Image(
-            image_format=self._mp.ImageFormat.SRGB,
-            data=np.ascontiguousarray(rgb),
+        small = (
+            cv2.resize(bgr, (round(width * scale), round(height * scale)),
+                       interpolation=cv2.INTER_AREA)
+            if scale < 1.0 else bgr
         )
-        result = self._mesh.detect(mp_image)
-        mask = np.zeros(small.shape[:2], dtype=np.uint8)
+        rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
+        result = self._mesh.detect(self._mp.Image(
+            image_format=self._mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)
+        ))
         if not result.face_landmarks:
             return np.zeros((height, width), dtype=np.uint8)
 
-        h, w = mask.shape
-        for face in result.face_landmarks:
-            points = np.array(
-                [(int(face[i].x * w), int(face[i].y * h)) for i in self._OVAL],
-                dtype=np.int32,
+        mask = np.zeros((height, width), dtype=np.float32)
+        for landmarks in result.face_landmarks:
+            # Convert reduced-preview landmarks back to original coordinates.
+            if scale < 1.0:
+                class _Point:
+                    def __init__(self, point):
+                        self.x, self.y = point.x / scale, point.y / scale
+                full_landmarks = [_Point(point) for point in landmarks]
+            else:
+                full_landmarks = landmarks
+            crop, (x0, y0, x1, y1) = self._face_crop(bgr, full_landmarks)
+            labels = self.parser.predict_labels(crop)
+            skin = np.isin(labels, BiSeNetFaceParser.SKIN_CLASSES).astype(np.float32)
+            # Outer ear skin is retained gently; earrings and inner facial details
+            # remain excluded by class selection.
+            ears = np.isin(labels, BiSeNetFaceParser.EAR_CLASSES)
+            skin[ears] = 0.28
+            protected = np.isin(labels, self._EYE_BROW_LIP_LABELS)
+            soft = cv2.GaussianBlur(skin, (0, 0), sigmaX=2.2)
+            soft[protected] = 0.0
+            # Keep the transition feather inside the parsed crop, not over eyes/lips.
+            dst_x0, dst_y0 = max(0, x0), max(0, y0)
+            dst_x1, dst_y1 = min(width, x1), min(height, y1)
+            if dst_x1 <= dst_x0 or dst_y1 <= dst_y0:
+                continue
+            src_x0, src_y0 = dst_x0 - x0, dst_y0 - y0
+            src_x1, src_y1 = src_x0 + dst_x1 - dst_x0, src_y0 + dst_y1 - dst_y0
+            region = soft[src_y0:src_y1, src_x0:src_x1]
+            mask[dst_y0:dst_y1, dst_x0:dst_x1] = np.maximum(
+                mask[dst_y0:dst_y1, dst_x0:dst_x1], region
             )
-            cv2.fillPoly(mask, [points], 255)
-            for indices in (self._LEFT_EYE, self._RIGHT_EYE, self._LEFT_BROW, self._RIGHT_BROW, self._LIPS):
-                feature = np.array(
-                    [(int(face[i].x * w), int(face[i].y * h)) for i in indices],
-                    dtype=np.int32,
-                )
-                cv2.fillPoly(mask, [cv2.convexHull(feature)], 0)
-        if scale < 1.0:
-            mask = cv2.resize(mask, (width, height), interpolation=cv2.INTER_LINEAR)
-        feather = max(3, round(min(width, height) * 0.006) | 1)
-        mask = cv2.GaussianBlur(mask, (feather, feather), 0)
-
-        # Build the lip exclusion in final-image coordinates, after resizing
-        # and feathering the face mask. This keeps the vermilion border crisp
-        # and prevents the feather from leaking back over the lips.
-        lip_polygons = [
-            np.array(
-                [(int(face[i].x * width), int(face[i].y * height)) for i in self._LIPS],
-                dtype=np.int32,
-            )
-            for face in result.face_landmarks
-        ]
-        mask = exclude_lip_contours(
-            mask, lip_polygons,
-            max(3, round(min(width, height) * 0.012) | 1),
-        )
-        return mask
+        return np.rint(np.clip(mask, 0.0, 1.0) * 255).astype(np.uint8)
 
     def close(self) -> None:
         self._mesh.close()
@@ -209,10 +228,7 @@ def build_portrait_mask(
     face_masker: FaceMasker,
     segmenter: LiteRTPersonSegmenter | None = None,
 ) -> np.ndarray:
-    face = face_masker.mask(bgr)
-    if segmenter is None or not np.any(face):
-        return face
-    person = segmenter.predict(bgr)
-    # Keep only pixels that both belong to the face oval and the detected person.
-    person_mask = np.clip((person - 0.12) / 0.55, 0.0, 1.0)
-    return np.rint(face.astype(np.float32) * person_mask).astype(np.uint8)
+    # BiSeNet already separates face skin, nose, neck and ears from all
+    # non-skin regions. Do not intersect it with the old oval/person mask:
+    # that intersection was clipping the forehead and side skin.
+    return face_masker.mask(bgr)
