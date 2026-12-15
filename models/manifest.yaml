@@ -5,6 +5,7 @@ distribution_policy:
   included_model_weights:
     - face_landmarker.task
     - selfie_segmenter.tflite
+    - resnet18_v2.onnx
   install_location: "models/ inside the application bundle"
   fallback_cache: "%APPDATA%/HumanPro/models"
   download_policy: "Only download a missing runtime asset; HTTPS and pinned SHA-256"
@@ -29,6 +30,23 @@ runtime_assets:
     sha256: 191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b
     max_bytes: 4194304
     bundled: true
+
+  - id: face_parsing
+    file: resnet18_v2.onnx
+    role: semantic_skin_nose_neck_and_face_parts
+    runtime: onnxruntime_cpu
+    source: https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.onnx
+    license: MIT code; non-commercial research weights (CelebAMask-HQ)
+    sha256: e2be78c67f667d59d2ab4a21071b00954824c4c3b329dd92593afd319dd70a16
+    max_bytes: 62914560
+    bundled: true
+    classes:
+      skin: 1
+      nose: 10
+      neck: 14
+      left_ear: 7
+      right_ear: 8
+      excluded_eyes_brows_lips_mouth: [2, 3, 4, 5, 6, 9, 11, 12, 13]
 
   - id: blazeface
     file: blazeface.tfl
