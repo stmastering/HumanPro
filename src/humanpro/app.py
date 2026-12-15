@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -28,15 +27,11 @@ from humanpro.portrait_ai import (
     LiteRTPersonSegmenter,
     build_portrait_mask,
 )
-from humanpro.model_manager import asset_path, ensure_required_models
+from humanpro.model_manager import ensure_required_models
 
 PREVIEW_MAX_EDGE = 1024
 RASTER_FILTER = "Photos (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"
 
-
-def model_directory() -> Path:
-    root = Path(os.environ.get("APPDATA", Path.home()))
-    return root / "HumanPro" / "models"
 
 
 def prepare_mask(image: np.ndarray, masker: FaceMasker,
@@ -175,10 +170,9 @@ class PreviewWorker(QThread):
     completed = Signal(int, object, object)
     failed = Signal(int, str)
 
-    def __init__(self, image: np.ndarray, model_path: Path | None, generation: int) -> None:
+    def __init__(self, image: np.ndarray, generation: int) -> None:
         super().__init__()
         self.image = image
-        self.model_path = model_path
         self.generation = generation
         self._cancel_requested = False
 
@@ -220,13 +214,11 @@ class BatchWorker(QThread):
     progress = Signal(int, int, str)
     finished_ok = Signal(int, int, str)
 
-    def __init__(self, files: list[Path], output_dir: Path, strength: int,
-                 model_path: Path | None) -> None:
+    def __init__(self, files: list[Path], output_dir: Path, strength: int) -> None:
         super().__init__()
         self.files = files
         self.output_dir = output_dir
         self.strength = strength
-        self.model_path = model_path
         self._cancel_requested = False
 
     def cancel(self) -> None:
@@ -293,7 +285,6 @@ class HumanProWindow(QMainWindow):
         self.preview_generation = 0
         self.face_masker: FaceMasker | None = None
         self.segmenter: LiteRTPersonSegmenter | None = None
-        self.model_path = asset_path("selfie_segmentation")
         self.model_worker: ModelDownloadWorker | None = None
 
         self.setStyleSheet("""
@@ -472,11 +463,7 @@ class HumanProWindow(QMainWindow):
         self.status.setText(
             f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
         )
-        self.preview_worker = PreviewWorker(
-            self.preview_original.copy(),
-            self.model_path if self.model_path.is_file() else None,
-            generation,
-        )
+        self.preview_worker = PreviewWorker(self.preview_original.copy(), generation)
         self.preview_workers.append(self.preview_worker)
         self.preview_worker.completed.connect(self._preview_ready)
         self.preview_worker.failed.connect(self._preview_failed)
@@ -520,9 +507,8 @@ class HumanProWindow(QMainWindow):
         if not self.batch_files or self.output_dir is None:
             return
         self._set_busy(True)
-        model = self.model_path if self.model_path.is_file() else None
         self.worker = BatchWorker(
-            self.batch_files.copy(), self.output_dir, self.strength.value(), model
+            self.batch_files.copy(), self.output_dir, self.strength.value()
         )
         self.worker.progress.connect(self._batch_progress)
         self.worker.finished_ok.connect(self._batch_finished)
