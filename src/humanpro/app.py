@@ -271,7 +271,7 @@ class PreviewWorker(QThread):
         masker = None
         segmenter = None
         try:
-            masker = FaceMasker(download_asset("face_landmarker"))
+            masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
             if self._cancel_requested:
                 return
             # Face retouch is rendered first and does not wait for the body model.
@@ -434,6 +434,9 @@ class HumanProWindow(QMainWindow):
                 border-radius: 4px; padding: 8px 13px; min-height: 18px;
             }
             QPushButton:hover { background: #4a4a4a; }
+            QPushButton:checked {
+                background: #d97732; color: #ffffff; border: 1px solid #f0a15e;
+            }
             QPushButton:disabled { color: #777777; background: #303030; }
             QListWidget {
                 background: #1d1d1d; color: #d9d9d9; border: 1px solid #414141;
@@ -448,11 +451,11 @@ class HumanProWindow(QMainWindow):
         self.preview = ZoomableImageLabel()
         self.preview.body_frame_changed.connect(self._set_body_frame)
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
-        self.queue_count = QLabel("ПЛЁНКА  /  0 ФОТО")
+        self.queue_count = QLabel("МАСКА  /  0 ФОТО")
         self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;letter-spacing:1px;padding:3px 4px;")
         self.queue = BatchGrid()
         self.queue.setMinimumHeight(126)
-        self.queue.setMaximumHeight(132)
+        self.queue.setMaximumHeight(126)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
         self.body_toggle = QCheckBox("Режим Reshape тела")
@@ -483,27 +486,26 @@ class HumanProWindow(QMainWindow):
         self.strength.setValue(35)
         self.strength.valueChanged.connect(self._schedule_render)
 
-        self.open_button = QPushButton("Открыть")
+        self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
-        self.add_button = QPushButton("Добавить фото")
-        self.add_button.clicked.connect(self.add_batch_files)
-        self.mask_button = QPushButton("Плёнка маски")
+        self.mask_button = QPushButton("Маска")
         self.mask_button.clicked.connect(self.toggle_mask)
+        self.mask_button.setCheckable(True)
         self.mask_button.setEnabled(False)
         self.compare_button = QPushButton("До / После")
         self.compare_button.clicked.connect(self.toggle_compare)
+        self.compare_button.setCheckable(True)
+        self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
         self.export_button = QPushButton("Экспорт фото")
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
-        self.output_button = QPushButton("Папка экспорта")
-        self.output_button.clicked.connect(self.choose_output_dir)
         self.run_button = QPushButton("Запустить пакет")
         self.run_button.clicked.connect(self.run_batch)
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
-        for button in (self.open_button, self.add_button):
+        for button in (self.open_button,):
             top.addWidget(button)
         top.addStretch(1)
         top.addWidget(QLabel("Сила ретуши"))
@@ -521,9 +523,7 @@ class HumanProWindow(QMainWindow):
             control.hide()
 
         queue_buttons = QHBoxLayout()
-        queue_buttons.addWidget(self.output_button)
         queue_buttons.addWidget(self.run_button)
-        top.addWidget(self.output_button)
         top.addWidget(self.run_button)
 
         center = QHBoxLayout()
@@ -607,6 +607,8 @@ class HumanProWindow(QMainWindow):
             known.add(resolved)
             self.batch_files.append(path)
             added.append(path)
+            if self.output_dir is None:
+                self.output_dir = path.parent / "HumanPro_Export"
 
             reader = QImageReader(str(path))
             dimensions = reader.size()
@@ -620,7 +622,7 @@ class HumanProWindow(QMainWindow):
             tile.remove_requested.connect(self._remove_batch_photo)
             self.queue.setItemWidget(item, tile)
 
-        self.queue_count.setText(f"ПЛЁНКА  /  {len(self.batch_files)} ФОТО")
+        self.queue_count.setText(f"МАСКА  /  {len(self.batch_files)} ФОТО")
         self._update_run_state()
         if added:
             self.queue.setCurrentRow(first_new_row)
@@ -650,7 +652,7 @@ class HumanProWindow(QMainWindow):
         else:
             self.queue.setCurrentRow(-1)
         self._sync_batch_order()
-        self.status.setText(f"ПЛЁНКА  /  {len(self.batch_files)} ФОТО")
+        self.status.setText(f"МАСКА  /  {len(self.batch_files)} ФОТО")
 
     def _thumbnail_ready(self, filename: str, image: QImage, width: int, height: int) -> None:
         for index in range(self.queue.count()):
@@ -731,6 +733,8 @@ class HumanProWindow(QMainWindow):
         self.preview_result = None
         self.preview_smooth = None
         self.show_mask = False
+        self.mask_button.setChecked(False)
+        self.compare_button.setChecked(True)
         self.export_button.setEnabled(True)
         self.compare_button.setEnabled(False)
         self.mask_button.setEnabled(False)
@@ -787,13 +791,6 @@ class HumanProWindow(QMainWindow):
     def _cleanup_preview_workers(self) -> None:
         self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
 
-    def choose_output_dir(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, "Папка экспорта")
-        if folder:
-            self.output_dir = Path(folder)
-            self.status.setText(f"Папка экспорта: {self.output_dir}")
-            self._update_run_state()
-
     def _update_run_state(self) -> None:
         self.run_button.setEnabled(
             bool(self.batch_files) and self.output_dir is not None and self.worker is None
@@ -822,8 +819,7 @@ class HumanProWindow(QMainWindow):
 
     def _set_busy(self, busy: bool) -> None:
         for button in (
-            self.open_button, self.add_button, self.output_button,
-            self.export_button,
+            self.open_button, self.export_button,
         ):
             button.setEnabled(not busy)
         self.run_button.setEnabled(
@@ -831,14 +827,11 @@ class HumanProWindow(QMainWindow):
         )
 
     def open_image(self) -> None:
-        filename, _ = QFileDialog.getOpenFileName(self, "Открыть фото", "", RASTER_FILTER)
-        if not filename:
-            return
-        path = Path(filename)
-        if path in self.batch_files:
-            self.queue.setCurrentRow(self.batch_files.index(path))
-        else:
-            self._add_batch_paths([path])
+        filenames, _ = QFileDialog.getOpenFileNames(
+            self, "Открыть фото", "", RASTER_FILTER
+        )
+        if filenames:
+            self._add_batch_paths([Path(filename) for filename in filenames])
 
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
@@ -878,13 +871,16 @@ class HumanProWindow(QMainWindow):
         if self.preview_original is None or self.preview_result is None:
             return
         self.show_mask = False
+        self.mask_button.setChecked(False)
         self.show_original = not self.show_original
+        self.compare_button.setChecked(not self.show_original)
         self._show(self.preview_original if self.show_original else self.preview_result)
 
     def toggle_mask(self) -> None:
         if self.preview_mask is None:
             return
         self.show_mask = not self.show_mask
+        self.mask_button.setChecked(self.show_mask)
         if self.show_mask:
             self._show(overlay_mask_film(self.preview_original, self.preview_mask))
         else:
@@ -906,10 +902,8 @@ class HumanProWindow(QMainWindow):
             filename += ".png" if "PNG" in selected_filter else ".jpg"
 
         self.open_button.setEnabled(False)
-        self.add_button.setEnabled(False)
         self.queue.setEnabled(False)
         self.export_button.setEnabled(False)
-        self.output_button.setEnabled(False)
         self.run_button.setEnabled(False)
         self.strength.setEnabled(False)
         self.body_toggle.setEnabled(False)
@@ -931,10 +925,8 @@ class HumanProWindow(QMainWindow):
 
     def _finish_export_ui(self) -> None:
         self.open_button.setEnabled(True)
-        self.add_button.setEnabled(True)
         self.queue.setEnabled(True)
         self.export_button.setEnabled(self.original is not None)
-        self.output_button.setEnabled(True)
         self.strength.setEnabled(True)
         self._update_run_state()
         body_available = self.preview_person_mask is not None
@@ -980,7 +972,7 @@ def _face_runtime_self_test() -> int:
     masker = None
     try:
         model_path = download_asset("face_landmarker")
-        masker = FaceMasker(model_path)
+        masker = FaceMasker(model_path, download_asset("face_parsing"))
         probe = np.zeros((96, 96, 3), dtype=np.uint8)
         mask = masker.mask(probe)
         if mask.shape != probe.shape[:2] or mask.dtype != np.uint8:
