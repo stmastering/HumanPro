@@ -17,15 +17,9 @@ from PySide6.QtWidgets import (
 
 
 def thumbnail_tile_size(width: int, height: int) -> QSize:
-    """Preserve portrait, landscape, and square photo proportions in the filmstrip."""
-    width = max(1, int(width))
-    height = max(1, int(height))
-    ratio = width / height
-    if ratio < 0.82:
-        return QSize(112, 164)
-    if ratio > 1.22:
-        return QSize(164, 112)
-    return QSize(136, 136)
+    """Fixed filmstrip card size; the image itself keeps its original aspect ratio."""
+    return QSize(124, 128)
+
 
 
 class ThumbnailTile(QWidget):
@@ -119,13 +113,13 @@ class BatchGrid(QListWidget):
         super().__init__()
         # Use each item's sizeHint rather than IconMode's implicit grid cells.
         # Mixed portrait/landscape thumbnails then stay in one non-overlapping row.
-        self.setViewMode(QListView.ViewMode.ListMode)
+        self.setViewMode(QListView.ViewMode.IconMode)
         self.setFlow(QListView.Flow.LeftToRight)
         self.setWrapping(False)
         self.setResizeMode(QListView.ResizeMode.Fixed)
         self.setMovement(QListView.Movement.Snap)
         self.setUniformItemSizes(False)
-        self.setGridSize(QSize(0, 0))
+        self.setGridSize(QSize(132, 136))
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
