@@ -638,8 +638,24 @@ class HumanProWindow(QMainWindow):
 
 
 def main() -> int:
-    app = QApplication(sys.argv)
+    app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
+    if len(sys.argv) > 1 and sys.argv[1] == "research":
+        from io import StringIO
+
+        from humanpro.research.cli import main as research_main
+
+        stdout, stderr = StringIO(), StringIO()
+        previous_stdout, previous_stderr = sys.stdout, sys.stderr
+        try:
+            sys.stdout, sys.stderr = stdout, stderr
+            result = research_main(sys.argv[2:])
+        finally:
+            sys.stdout, sys.stderr = previous_stdout, previous_stderr
+        message = stdout.getvalue() + stderr.getvalue()
+        QMessageBox.information(None, "HumanPro • Research", message or f"Exit code: {result}")
+        return result
+
     window = HumanProWindow()
     window.show()
     return app.exec()
