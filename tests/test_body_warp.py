@@ -1,0 +1,42 @@
+import numpy as np
+import pytest
+
+from humanpro.body_warp import apply_body_warp, build_displacement
+
+
+def test_empty_operations_are_identity():
+    image = np.zeros((64, 48, 3), np.uint8)
+    mask = np.full((64, 48), 255, np.uint8)
+    result = apply_body_warp(image, mask, [])
+    assert np.array_equal(result, image)
+
+
+def test_push_creates_finite_local_displacement():
+    dx, dy = build_displacement((100, 80), [{
+        "type": "push", "center": [0.5, 0.5], "radius": 0.3,
+        "strength": 0.2, "direction": [1, 0],
+    }])
+    assert np.isfinite(dx).all() and np.isfinite(dy).all()
+    assert dx[50, 40] > 0
+    assert np.max(np.abs(dx)) <= 35
+
+
+def test_locked_background_is_unchanged_outside_subject():
+    image = np.zeros((80, 80, 3), np.uint8)
+    image[:, :, 0] = np.arange(80, dtype=np.uint8)[None, :]
+    mask = np.zeros((80, 80), np.uint8)
+    mask[15:65, 25:55] = 255
+    result = apply_body_warp(image, mask, [{
+        "type": "slim", "center": [0.5, 0.5], "radius_x": 0.25,
+        "radius_y": 0.4, "strength": 0.3,
+    }], lock_background=True, feather=0)
+    outside = mask == 0
+    assert np.array_equal(result[outside], image[outside])
+
+
+def test_rejects_bad_mask_and_unknown_operation():
+    image = np.zeros((20, 20, 3), np.uint8)
+    with pytest.raises(ValueError):
+        apply_body_warp(image, np.zeros((10, 10), np.uint8), [])
+    with pytest.raises(ValueError):
+        build_displacement((20, 20), [{"type": "magic"}])
