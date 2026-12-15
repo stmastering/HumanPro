@@ -84,7 +84,7 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 ## Windows package size strategy
 
 - Use PySide6 Essentials, not the full PySide6 meta-package; Qt WebEngine and PDF add-ons are not needed by this editor.
-- Use headless OpenCV; Qt renders the application UI.
+- Use MediaPipe's OpenCV contrib dependency; prune the unused FFmpeg video-I/O binary because Qt renders the UI.
 - Avoid collecting every module/data file from OpenCV and MediaPipe. Collect runtime binaries and MediaPipe Tasks modules only.
 - Exclude unused Matplotlib and tkinter from the frozen executable.
 - Bundle only the two active, pinned MediaPipe runtime models. Duplicate/unused BlazeFace, FSSD and contour models are omitted. Research-only restoration/parser weights are not silently included without exact source, checkpoint hash and license verification.
