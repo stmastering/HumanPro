@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: humanpro-windows-${{ github.ref }}
+  group: humanpro-windows-research-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
