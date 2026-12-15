@@ -25,6 +25,13 @@ ASSETS = {
         "max_bytes": 4 * 1024 * 1024,
         "signature": b"TFL3",
     },
+    "face_parsing": {
+        "filename": "resnet18_v2.onnx",
+        "url": "https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.onnx",
+        "sha256": "e2be78c67f667d59d2ab4a21071b00954824c4c3b329dd92593afd319dd70a16",
+        "max_bytes": 60 * 1024 * 1024,
+        "signature": b"",
+    },
 }
 
 
@@ -57,12 +64,10 @@ def _is_valid(path: Path, asset: dict[str, object]) -> bool:
     with path.open("rb") as stream:
         signature = stream.read(12)
     expected_signature = bytes(asset["signature"])
-    # TFLite flatbuffers store the root-table offset before the TFL3 identifier;
-    # MediaPipe .task ZIP containers may also have a short leading header.
-    # Accept the identifier within the first 8 bytes, then rely on the pinned
-    # SHA-256 digest as the definitive integrity check.
-    signature_offset = signature.find(expected_signature)
-    return 0 <= signature_offset <= 8 and sha256_file(path) == asset["sha256"]
+    # ONNX is verified by its pinned digest; TFLite/.task additionally carry
+    # a format marker near the beginning of the file.
+    signature_ok = not expected_signature or 0 <= signature.find(expected_signature) <= 8
+    return signature_ok and sha256_file(path) == asset["sha256"]
 
 
 def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
@@ -115,5 +120,5 @@ def ensure_required_models(model_dir: Path = MODEL_DIR) -> dict[str, Path]:
     with _MODEL_LOCK:
         return {
             asset_id: download_asset(asset_id, model_dir)
-            for asset_id in ("face_landmarker", "selfie_segmentation")
+            for asset_id in ("face_landmarker", "selfie_segmentation", "face_parsing")
         }
