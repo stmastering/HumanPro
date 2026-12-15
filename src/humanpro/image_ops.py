@@ -76,3 +76,29 @@ def soften_image(
                 progress(completed, total)
 
     return np.ascontiguousarray(result)
+
+
+def blend_masked_preview(
+    original: np.ndarray,
+    smoothed: np.ndarray,
+    mask: np.ndarray,
+    strength: int,
+) -> np.ndarray:
+    """Blend a precomputed smooth preview through a soft uint8 mask."""
+    if (
+        original.dtype != np.uint8
+        or smoothed.dtype != np.uint8
+        or original.shape != smoothed.shape
+        or original.ndim != 3
+        or original.shape[2] != 3
+    ):
+        raise ValueError("original and smoothed must be matching uint8 BGR images")
+    if mask.dtype != np.uint8 or mask.shape != original.shape[:2]:
+        raise ValueError("mask must be a uint8 array matching the image")
+    amount = float(np.clip(strength, 0, 100)) / 100.0 * 0.65
+    alpha = (mask.astype(np.float32) / 255.0 * amount)[..., None]
+    blended = (
+        original.astype(np.float32) * (1.0 - alpha)
+        + smoothed.astype(np.float32) * alpha
+    )
+    return np.clip(np.rint(blended), 0, 255).astype(np.uint8)
