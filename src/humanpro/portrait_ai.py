@@ -125,6 +125,14 @@ class FaceMasker:
     """Face Landmarker for crop localization + dense BiSeNet skin/neck parsing."""
 
     _EYE_BROW_LIP_LABELS = (2, 3, 4, 5, 6, 9, 11, 12, 13)
+    _FEATURE_LANDMARKS = (
+        (33, 160, 158, 133, 153, 144, 145, 163, 7, 246, 161, 159, 157, 173),
+        (362, 385, 387, 263, 373, 380, 374, 390, 249, 466, 388, 386, 384, 398),
+        (70, 63, 105, 66, 107, 55, 65, 52, 53, 46),
+        (336, 296, 334, 293, 300, 285, 295, 282, 283, 276),
+        (61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 308,
+         324, 318, 402, 317, 14, 87, 178, 88, 95, 78),
+    )
 
     def __init__(self, model_path: Path, parsing_model_path: Path | None = None) -> None:
         try:
@@ -196,9 +204,22 @@ class FaceMasker:
             # remain excluded by class selection.
             ears = np.isin(labels, BiSeNetFaceParser.EAR_CLASSES)
             skin[ears] = 0.28
-            protected = np.isin(labels, self._EYE_BROW_LIP_LABELS)
+            protected = np.isin(labels, self._EYE_BROW_LIP_LABELS).astype(np.uint8)
+            crop_h, crop_w = crop.shape[:2]
+            for indices in self._FEATURE_LANDMARKS:
+                points = np.array(
+                    [(int(landmarks[i].x * width - x0),
+                      int(landmarks[i].y * height - y0)) for i in indices],
+                    dtype=np.int32,
+                )
+                cv2.fillPoly(protected, [cv2.convexHull(points)], 1)
+            guard_size = max(3, round(min(crop_h, crop_w) * 0.012) | 1)
+            guard_kernel = cv2.getStructuringElement(
+                cv2.MORPH_ELLIPSE, (guard_size, guard_size)
+            )
+            protected = cv2.dilate(protected, guard_kernel)
             soft = cv2.GaussianBlur(skin, (0, 0), sigmaX=2.2)
-            soft[protected] = 0.0
+            soft[protected > 0] = 0.0
             # Keep the transition feather inside the parsed crop, not over eyes/lips.
             dst_x0, dst_y0 = max(0, x0), max(0, y0)
             dst_x1, dst_y1 = min(width, x1), min(height, y1)
