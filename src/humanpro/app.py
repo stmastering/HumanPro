@@ -864,7 +864,7 @@ class HumanProWindow(QMainWindow):
             return
         self.show_mask = not self.show_mask
         if self.show_mask:
-            self._show(cv2.cvtColor(self.preview_mask, cv2.COLOR_GRAY2BGR))
+            self._show(overlay_mask_film(self.preview_original, self.preview_mask))
         else:
             self._show(self.preview_original if self.show_original else self.preview_result)
 
