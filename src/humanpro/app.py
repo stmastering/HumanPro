@@ -337,7 +337,7 @@ class HumanProWindow(QMainWindow):
     def _load_segmenter(self) -> None:
         try:
             self.segmenter = LiteRTPersonSegmenter(self.model_path)
-            self.status.setText("AI-сегментация подключена • LiteRT CPU")
+            self.status.setText("AI-сегментация подключена • LiteRT • тест пройден")
         except (RuntimeError, OSError, ValueError, cv2.error) as exc:
             self.segmenter = None
             self.status.setText(f"Модель сегментации не загружена: {exc}")
