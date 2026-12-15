@@ -12,55 +12,52 @@ from PySide6.QtWidgets import (
     QListView,
     QListWidget,
     QVBoxLayout,
+    QToolButton,
     QWidget,
 )
 
 
 def thumbnail_tile_size(width: int, height: int) -> QSize:
-    """Return a per-photo filmstrip thumbnail size preserving portrait/landscape orientation."""
-    width = max(1, int(width))
-    height = max(1, int(height))
-    ratio = width / height
-    if ratio < 0.82:
-        return QSize(112, 164)
-    if ratio > 1.22:
-        return QSize(164, 112)
-    return QSize(136, 136)
+    """Return the fixed 150×112 filmstrip cell; the image itself is aspect-fitted."""
+    return QSize(150, 112)
 
 
 class ThumbnailTile(QWidget):
+    remove_requested = Signal(str)
+
     def __init__(self, filename: str, width: int, height: int) -> None:
         super().__init__()
+        self.filename = filename
         self.tile_size = thumbnail_tile_size(width, height)
         self.preview = QLabel("Загрузка…")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setStyleSheet("background:#171717;color:#777;border-radius:4px;")
-        self.preview.setMinimumSize(self.tile_size.width() - 12, self.tile_size.height() - 38)
-        self.preview.setMaximumSize(self.tile_size.width() - 12, self.tile_size.height() - 38)
-        self.name = QLabel(filename)
-        self.name.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.name.setToolTip(filename)
-        self.name.setStyleSheet("color:#c9c9c9;font-size:10px;")
-        self.name.setMaximumWidth(self.tile_size.width() - 8)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(5, 5, 5, 5)
-        layout.setSpacing(4)
-        layout.addWidget(self.preview, 1)
-        layout.addWidget(self.name)
+        self.preview.setGeometry(5, 5, 140, 102)
+        self.preview.setStyleSheet(
+            "background:#171717;color:#777;border-radius:4px;"
+        )
+        self.preview.setToolTip(filename)
+        self.name = filename
+        self.close_button = QToolButton(self)
+        self.close_button.setText("×")
+        self.close_button.setToolTip("Убрать фотографию из плёнки")
+        self.close_button.setGeometry(123, 4, 23, 23)
+        self.close_button.setStyleSheet(
+            "QToolButton{background:#242424;color:#f0f0f0;border:1px solid #666;"
+            "border-radius:11px;font-size:17px;font-weight:bold;}"
+            "QToolButton:hover{background:#a34b42;border-color:#e6a49b;}"
+        )
+        self.close_button.clicked.connect(
+            lambda: self.remove_requested.emit(self.filename)
+        )
         self.setFixedSize(self.tile_size)
+        self.setToolTip(filename)
 
     def set_thumbnail(self, pixmap: QPixmap, width: int, height: int) -> None:
-        self.tile_size = thumbnail_tile_size(width, height)
-        self.setFixedSize(self.tile_size)
-        preview_size = QSize(self.tile_size.width() - 12, self.tile_size.height() - 38)
-        self.preview.setMinimumSize(preview_size)
-        self.preview.setMaximumSize(preview_size)
-        self.name.setMaximumWidth(self.tile_size.width() - 8)
         if pixmap.isNull():
-            self.preview.setText("Не удалось\nпрочитать")
+            self.preview.setText("Не удалось прочитать")
             return
         scaled = pixmap.scaled(
-            preview_size,
+            QSize(140, 102),
             Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
