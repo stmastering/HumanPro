@@ -42,3 +42,17 @@ def test_rejects_bad_mask_and_unknown_operation():
         apply_body_warp(image, np.zeros((10, 10), np.uint8), [])
     with pytest.raises(ValueError):
         build_displacement((20, 20), [{"type": "magic"}])
+
+
+def test_locked_background_fills_vacated_subject_pixels():
+    image = np.full((80, 80, 3), 20, np.uint8)
+    image[15:65, 25:55] = 220
+    mask = np.zeros((80, 80), np.uint8)
+    mask[15:65, 25:55] = 255
+    result = apply_body_warp(image, mask, [{
+        "type": "slim", "center": [0.5, 0.5], "radius_x": 0.25,
+        "radius_y": 0.4, "strength": 0.5,
+    }], lock_background=True, feather=0)
+    # The old left contour is vacated; it must reveal a reconstructed plate,
+    # not the original bright subject pixels.
+    assert int(result[40, 26, 0]) < 100
