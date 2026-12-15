@@ -3,9 +3,11 @@ from __future__ import annotations
 import hashlib
 import os
 import urllib.request
+from threading import Lock
 from pathlib import Path
 
 MODEL_DIR = Path(os.environ.get("APPDATA", Path.home())) / "HumanPro" / "models"
+_MODEL_LOCK = Lock()
 
 ASSETS = {
     "face_landmarker": {
@@ -93,7 +95,8 @@ def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
 
 def ensure_required_models(model_dir: Path = MODEL_DIR) -> dict[str, Path]:
     """Fetch both required runtime assets; no model weights are bundled in the installer."""
-    return {
-        asset_id: download_asset(asset_id, model_dir)
-        for asset_id in ("face_landmarker", "selfie_segmentation")
-    }
+    with _MODEL_LOCK:
+        return {
+            asset_id: download_asset(asset_id, model_dir)
+            for asset_id in ("face_landmarker", "selfie_segmentation")
+        }
