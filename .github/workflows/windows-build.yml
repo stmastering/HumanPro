@@ -23,7 +23,7 @@ jobs:
       - name: Tests
         run: pytest -q
       - name: Package
-        run: pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-all cv2 --collect-all PySide6 src/humanpro/__main__.py
+        run: pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-all cv2 --collect-all PySide6 --collect-all mediapipe --collect-all ai_edge_litert src/humanpro/__main__.py
       - name: Zip portable build
         shell: pwsh
         run: Compress-Archive -Path dist/HumanPro -DestinationPath HumanPro-Windows-x64.zip
