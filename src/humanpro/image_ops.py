@@ -156,21 +156,23 @@ def retouch_image_tiled(
     tile_size: int = 1024,
     progress: Callable[[int, int], None] | None = None,
 ) -> np.ndarray:
-    """Smooth and blend in bounded-memory tiles without a full-size smooth copy."""
+    """Apply the same global smooth pass as preview, then blend/write in tiles."""
     if image is None or image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3:
         raise ValueError("image must be an uint8 BGR image")
     if mask is None or mask.dtype != np.uint8 or mask.shape != image.shape[:2]:
         raise ValueError("mask must be a uint8 array matching the image")
     if tile_size < 64:
         raise ValueError("tile_size must be at least 64")
+
     amount = float(np.clip(strength, 0, 100)) / 100.0 * 0.85
-    if amount == 0.0:
-        result = image.copy()
+    if amount == 0.0 or not np.any(mask):
         if progress:
             progress(1, 1)
-        return result
-    sigma_color, sigma_space = 130, 25
-    halo = max(1, int(np.ceil(2 * sigma_space)))
+        return image.copy()
+
+    # Share the exact preview filter; tile_size affects only the subsequent
+    # blend/write pass, so export and preview cannot drift algorithmically.
+    smooth = soften_image(image, 100, tile_size=tile_size)
     height, width = image.shape[:2]
     columns = (width + tile_size - 1) // tile_size
     rows = (height + tile_size - 1) // tile_size
@@ -179,26 +181,15 @@ def retouch_image_tiled(
     completed = 0
     for y0 in range(0, height, tile_size):
         y1 = min(y0 + tile_size, height)
-        sy0, sy1 = max(0, y0 - halo), min(height, y1 + halo)
         for x0 in range(0, width, tile_size):
             x1 = min(x0 + tile_size, width)
-            sx0, sx1 = max(0, x0 - halo), min(width, x1 + halo)
-            smooth = bilateral_filter(
-                image[sy0:sy1, sx0:sx1],
-                sigma_color=sigma_color,
-                sigma_space=sigma_space,
-            )
-            core = smooth[y0 - sy0:y1 - sy0, x0 - sx0:x1 - sx0]
-            original_core = image[y0:y1, x0:x1]
             alpha = (
                 mask[y0:y1, x0:x1].astype(np.float32) * (amount / 255.0)
             )[..., None]
-            blended = (
-                original_core.astype(np.float32) * (1.0 - alpha)
-                + core.astype(np.float32) * alpha
-            )
+            original = image[y0:y1, x0:x1].astype(np.float32)
+            filtered = smooth[y0:y1, x0:x1].astype(np.float32)
             result[y0:y1, x0:x1] = np.clip(
-                np.rint(blended), 0, 255
+                np.rint(original * (1.0 - alpha) + filtered * alpha), 0, 255
             ).astype(np.uint8)
             completed += 1
             if progress:
