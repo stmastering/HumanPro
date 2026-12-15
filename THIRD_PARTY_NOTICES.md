@@ -18,7 +18,7 @@ HumanPro is configured here as a personal research build. The license of the app
 - License: Apache-2.0 (Google model card)
 - Use: person/background segmentation.
 
-Both weights are downloaded and hash-verified during CI, then bundled in the application. No network connection is required to use these two models after installation.
+The MediaPipe weights and BiSeNet ONNX parser are downloaded and hash-verified during CI, then bundled in the application. No network connection is required after installation.
 
 ### BiSeNet Face Parsing — ResNet18 v2 ONNX
 - File: `resnet18_v2.onnx`
