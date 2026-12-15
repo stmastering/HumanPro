@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 def thumbnail_tile_size(width: int, height: int) -> QSize:
     """Fixed filmstrip card size; the image itself keeps its original aspect ratio."""
-    return QSize(150, 132)
+    return QSize(166, 108)
 
 
 
@@ -35,10 +35,6 @@ class ThumbnailTile(QWidget):
             "background:#141414;color:#777;border:1px solid #343434;border-radius:6px;"
         )
         self.preview.setToolTip(filename)
-        self.name = QLabel(Path(filename).name, self)
-        self.name.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.name.setToolTip(filename)
-        self.name.setStyleSheet("color:#c9c9c9;font-size:11px;padding:1px 3px;")
         self.close_button = QToolButton(self)
         self.close_button.setText("×")
         self.close_button.setToolTip("Убрать фотографию из плёнки")
@@ -56,8 +52,7 @@ class ThumbnailTile(QWidget):
     def _apply_tile_geometry(self) -> None:
         width, height = self.tile_size.width(), self.tile_size.height()
         self.setFixedSize(self.tile_size)
-        self.preview.setGeometry(5, 5, width - 10, height - 34)
-        self.name.setGeometry(5, height - 27, width - 10, 20)
+        self.preview.setGeometry(5, 5, width - 10, height - 10)
         self.close_button.setGeometry(width - 29, 4, 23, 23)
 
     def set_thumbnail(self, pixmap: QPixmap, width: int, height: int) -> None:
@@ -119,7 +114,7 @@ class BatchGrid(QListWidget):
         self.setResizeMode(QListView.ResizeMode.Fixed)
         self.setMovement(QListView.Movement.Snap)
         self.setUniformItemSizes(False)
-        self.setGridSize(QSize(158, 140))
+        self.setGridSize(QSize(174, 116))
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
@@ -135,10 +130,9 @@ class BatchGrid(QListWidget):
         self.setStyleSheet(
             "QListWidget{background:#17191d;border:1px solid #353a42;"
             "border-radius:8px;padding:6px;}"
-            "QListWidget::item{background:#252930;border:1px solid #343a44;"
-            "border-radius:8px;}"
-            "QListWidget::item:hover{background:#303640;border:1px solid #59616e;}"
-            "QListWidget::item:selected{background:#332d27;border:2px solid #c58b58;}"
+            "QListWidget::item{background:transparent;border:0px;padding:0px;}"
+            "QListWidget::item:hover{background:transparent;border:0px;}"
+            "QListWidget::item:selected{background:transparent;border:0px;}"
         )
 
     def wheelEvent(self, event) -> None:
