@@ -83,7 +83,7 @@ def crosscheck_indices() -> list[str]:
     warnings = []
     try:
         from mediapipe.python.solutions import face_mesh_connections as connections
-    except Exception:
+    except (ImportError, AttributeError):
         return ["MediaPipe connection constants unavailable; landmark indices not cross-checked"]
     groups = (
         ("FACEMESH_FACE_OVAL", FACE_OVAL), ("FACEMESH_LIPS", LIPS_OUTER),
