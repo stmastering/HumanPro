@@ -41,3 +41,24 @@ def test_rejects_invalid_image():
 def test_rejects_too_small_tiles():
     with pytest.raises(ValueError):
         soften_image(np.zeros((10, 10, 3), dtype=np.uint8), 50, tile_size=32)
+
+
+def test_zero_mask_preserves_original_exactly():
+    image = np.random.default_rng(21).integers(0, 256, (96, 112, 3), dtype=np.uint8)
+    mask = np.zeros(image.shape[:2], dtype=np.uint8)
+    result = soften_image(image, 75, mask=mask)
+    assert np.array_equal(result, image)
+
+
+def test_full_mask_matches_unmasked_softening():
+    image = np.random.default_rng(22).integers(0, 256, (96, 112, 3), dtype=np.uint8)
+    mask = np.full(image.shape[:2], 255, dtype=np.uint8)
+    masked = soften_image(image, 45, mask=mask)
+    baseline = soften_image(image, 45)
+    assert np.array_equal(masked, baseline)
+
+
+def test_mask_shape_is_validated():
+    image = np.zeros((32, 32, 3), dtype=np.uint8)
+    with pytest.raises(ValueError):
+        soften_image(image, 40, mask=np.zeros((16, 16), dtype=np.uint8))
