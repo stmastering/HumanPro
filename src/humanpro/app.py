@@ -95,12 +95,12 @@ class ZoomableImageLabel(QLabel):
         self.update()
 
     def paintEvent(self, event: object) -> None:
-        if self.scaled_pixmap is None:
+        if self.display_pixmap is None:
             super().paintEvent(event)
             return
         painter = QPainter(self)
         painter.fillRect(self.rect(), Qt.GlobalColor.black)
-        pixmap = self.scaled_pixmap
+        pixmap = self.display_pixmap
         x = round((self.width() - pixmap.width()) / 2.0 + self.offset.x())
         y = round((self.height() - pixmap.height()) / 2.0 + self.offset.y())
         painter.drawPixmap(x, y, pixmap)
