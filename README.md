@@ -22,14 +22,14 @@ CI downloads these official assets and verifies SHA-256 before packaging. The ap
 Separate BlazeFace, FSSD and face-contour files are not included because they duplicate the current Face Landmarker stage or are unused. The supplied `retouch.tflite` is quarantined until its model card, exact input/output tensor contract and license are verified. The Android `Fac.rar` contains Android `.so` native libraries and is not a Windows model pack.
 
 ## Research CLI
-After installing from source:
+In the Windows portable build, run these from PowerShell in the HumanPro folder. The result is shown in a dialog. For source installs, use the `humanpro-research` command:
 
 ```powershell
-humanpro-research models
-humanpro-research recipe init --preset natural -o out\\recipe.json
-humanpro-research recipe validate out\\recipe.json
-humanpro-research analyze photo.jpg -o out\\photo.analysis.json
-humanpro-research info
+HumanPro.exe research models
+HumanPro.exe research recipe init --preset natural -o out\\recipe.json
+HumanPro.exe research recipe validate out\\recipe.json
+HumanPro.exe research analyze photo.jpg -o out\\photo.analysis.json
+HumanPro.exe research info
 ```
 
 Analysis writes JSON, facial region masks to a compressed NPZ cache, and a `.provenance.json` sidecar. Cache keys include source-image hash, analyzer version, model hash, face count and proxy size. If the mask cache is missing, analysis is recomputed rather than returning an incomplete cache hit.
