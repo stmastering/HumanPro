@@ -72,29 +72,38 @@ class ZoomableImageLabel(QLabel):
         self.offset = QPointF(0.0, 0.0)
         self.dragging = False
         self.last_mouse = QPointF()
+        self.scaled_pixmap: QPixmap | None = None
 
     def set_image(self, pixmap: QPixmap) -> None:
         self.source_pixmap = pixmap
+        self._refresh_scaled_pixmap()
+
+    def _refresh_scaled_pixmap(self) -> None:
+        if self.source_pixmap is None or self.width() <= 0 or self.height() <= 0:
+            self.scaled_pixmap = None
+            self.update()
+            return
+        fit = min(self.width() / self.source_pixmap.width(),
+                  self.height() / self.source_pixmap.height())
+        target = (self.source_pixmap.size() * (fit * self.zoom)).toSize()
+        target.setWidth(max(1, target.width()))
+        target.setHeight(max(1, target.height()))
+        self.scaled_pixmap = self.source_pixmap.scaled(
+            target, Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
         self.update()
 
     def paintEvent(self, event: object) -> None:
-        if self.source_pixmap is None:
+        if self.scaled_pixmap is None:
             super().paintEvent(event)
             return
         painter = QPainter(self)
         painter.fillRect(self.rect(), Qt.GlobalColor.black)
-        source = self.source_pixmap
-        fit = min(self.width() / source.width(), self.height() / source.height())
-        scale = fit * self.zoom
-        draw_width = source.width() * scale
-        draw_height = source.height() * scale
-        target = QPointF(
-            (self.width() - draw_width) / 2.0 + self.offset.x(),
-            (self.height() - draw_height) / 2.0 + self.offset.y(),
-        )
-        target_rect = QRectF(target.x(), target.y(), draw_width, draw_height)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        painter.drawPixmap(target_rect, source, QRectF(source.rect()))
+        pixmap = self.scaled_pixmap
+        x = round((self.width() - pixmap.width()) / 2.0 + self.offset.x())
+        y = round((self.height() - pixmap.height()) / 2.0 + self.offset.y())
+        painter.drawPixmap(x, y, pixmap)
 
     def wheelEvent(self, event: object) -> None:
         if self.source_pixmap is None:
@@ -115,7 +124,7 @@ class ZoomableImageLabel(QLabel):
         image_point = (cursor - center - self.offset) / old_scale
         self.offset = cursor - center - image_point * new_scale
         self.zoom = new_zoom
-        self.update()
+        self._refresh_scaled_pixmap()
         event.accept()
 
     def mousePressEvent(self, event: object) -> None:
@@ -526,7 +535,7 @@ class HumanProWindow(QMainWindow):
 
     def resizeEvent(self, event: object) -> None:
         super().resizeEvent(event)
-        self.preview.update()
+        self.preview._refresh_scaled_pixmap()
 
     def toggle_compare(self) -> None:
         if self.preview_original is None or self.preview_result is None:
