@@ -47,7 +47,7 @@ class HumanProWindow(QMainWindow):
 
         controls = QHBoxLayout()
         controls.addWidget(open_button)
-        controls.addWidget(QLabel("Skin softening"))
+        controls.addWidget(QLabel("Softening strength"))
         controls.addWidget(self.slider, 1)
         controls.addWidget(self.compare_button)
         controls.addWidget(self.save_button)
