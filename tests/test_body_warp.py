@@ -56,3 +56,17 @@ def test_locked_background_fills_vacated_subject_pixels():
     # The old left contour is vacated; it must reveal a reconstructed plate,
     # not the original bright subject pixels.
     assert int(result[40, 26, 0]) < 100
+
+
+def test_width_frame_changes_only_horizontal_displacement():
+    frame = [0.30, 0.12, 0.70, 0.92]
+    expand_x, expand_y = build_displacement((100, 100), [{
+        "type": "width", "frame": frame, "strength": 0.25,
+    }])
+    narrow_x, narrow_y = build_displacement((100, 100), [{
+        "type": "width", "frame": frame, "strength": -0.25,
+    }])
+    assert expand_x[50, 65] > 0
+    assert narrow_x[50, 65] < 0
+    assert np.count_nonzero(expand_y) == 0
+    assert np.count_nonzero(narrow_y) == 0
