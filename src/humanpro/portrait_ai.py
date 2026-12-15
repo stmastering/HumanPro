@@ -92,6 +92,8 @@ class FaceMasker:
     )
     _LEFT_EYE = (33, 160, 158, 133, 153, 144, 145, 163, 7, 246, 161, 159, 157, 173)
     _RIGHT_EYE = (362, 385, 387, 263, 373, 380, 374, 390, 249, 466, 388, 386, 384, 398)
+    _LEFT_BROW = (336, 296, 334, 293, 300, 285, 295, 282, 283, 276)
+    _RIGHT_BROW = (70, 63, 105, 66, 107, 55, 65, 52, 53, 46)
     _LIPS = (
         61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 308, 324, 318,
         402, 317, 14, 87, 178, 88, 95, 78,
@@ -148,7 +150,7 @@ class FaceMasker:
                 dtype=np.int32,
             )
             cv2.fillPoly(mask, [points], 255)
-            for indices in (self._LEFT_EYE, self._RIGHT_EYE, self._LIPS):
+            for indices in (self._LEFT_EYE, self._RIGHT_EYE, self._LEFT_BROW, self._RIGHT_BROW, self._LIPS):
                 feature = np.array(
                     [(int(face[i].x * w), int(face[i].y * h)) for i in indices],
                     dtype=np.int32,
