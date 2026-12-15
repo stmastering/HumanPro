@@ -49,12 +49,18 @@ class ThumbnailTile(QWidget):
         layout.addWidget(self.name)
         self.setFixedSize(self.tile_size)
 
-    def set_thumbnail(self, pixmap: QPixmap) -> None:
+    def set_thumbnail(self, pixmap: QPixmap, width: int, height: int) -> None:
+        self.tile_size = thumbnail_tile_size(width, height)
+        self.setFixedSize(self.tile_size)
+        preview_size = QSize(self.tile_size.width() - 12, self.tile_size.height() - 38)
+        self.preview.setMinimumSize(preview_size)
+        self.preview.setMaximumSize(preview_size)
+        self.name.setMaximumWidth(self.tile_size.width() - 8)
         if pixmap.isNull():
             self.preview.setText("Не удалось\nпрочитать")
             return
         scaled = pixmap.scaled(
-            self.preview.size(),
+            preview_size,
             Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
