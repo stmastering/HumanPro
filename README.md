@@ -10,7 +10,7 @@ HumanPro is an independent Windows desktop portrait editor and research project.
 - Tiled CPU processing for large images, with bounded working memory.
 - Face-aware retouch mask from MediaPipe Tasks Face Landmarker (BlazeFace detector + 478 facial landmarks): facial oval with eye and lip exclusion zones; the smoothing effect is blended only inside the mask.
 - Optional LiteRT person-segmentation model imported from the user's ZIP archive and intersected with the face mask.
-- Mouse-wheel zoom (10%–800%) and Space + left mouse drag to pan the preview.
+- Mouse-wheel zoom (10%–800%) and  left mouse drag to pan the preview.
 - Before/after preview and one global retouch-strength control.
 - Local processing; images are not uploaded.
 
