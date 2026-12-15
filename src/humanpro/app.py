@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from humanpro.batch_grid import BatchGrid, ThumbnailTile, ThumbnailWorker
+from humanpro.batch_grid import BatchGrid, ThumbnailTile, ThumbnailWorker, collect_image_paths
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import (
     blend_masked_preview,
@@ -595,11 +595,7 @@ class HumanProWindow(QMainWindow):
         known = {path.resolve() for path in self.batch_files}
         first_new_row = len(self.batch_files)
         added: list[Path] = []
-        supported = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}
-        for path in paths:
-            path = Path(path)
-            if not path.is_file() or path.suffix.lower() not in supported:
-                continue
+        for path in collect_image_paths(paths):
             resolved = path.resolve()
             if resolved in known:
                 continue
