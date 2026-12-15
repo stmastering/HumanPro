@@ -4,7 +4,7 @@ HumanPro is an independent Windows desktop portrait editor and research project.
 
 ## Current MVP
 - Open and save common image formats.
-- Non-destructive preview of edge-preserving skin-softening effect with adjustable strength.
+- Non-destructive preview of an adjustable edge-preserving portrait-softening baseline (currently applied to the full image, not a skin-only mask).
 - Before/after preview toggle.
 - Local processing; images are not uploaded.
 - Windows x64 build through GitHub Actions.
