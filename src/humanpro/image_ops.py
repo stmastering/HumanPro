@@ -102,3 +102,26 @@ def blend_masked_preview(
         + smoothed.astype(np.float32) * alpha
     )
     return np.clip(np.rint(blended), 0, 255).astype(np.uint8)
+
+
+def overlay_mask_film(
+    image: np.ndarray,
+    mask: np.ndarray,
+    *,
+    color_bgr: tuple[int, int, int] = (220, 105, 55),
+    opacity: float = 0.42,
+) -> np.ndarray:
+    """Render a soft, translucent color film over a grayscale confidence mask."""
+    if image is None or image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3:
+        raise ValueError("image must be an uint8 BGR image")
+    if mask is None or mask.dtype != np.uint8 or mask.shape != image.shape[:2]:
+        raise ValueError("mask must be a uint8 array matching image height and width")
+    if len(color_bgr) != 3 or any(not 0 <= int(channel) <= 255 for channel in color_bgr):
+        raise ValueError("color_bgr must contain three values in [0, 255]")
+    amount = float(np.clip(opacity, 0.0, 1.0))
+    if amount == 0.0 or not np.any(mask):
+        return image.copy()
+    alpha = (mask.astype(np.float32) / 255.0 * amount)[..., None]
+    color = np.asarray(color_bgr, dtype=np.float32).reshape(1, 1, 3)
+    blended = image.astype(np.float32) * (1.0 - alpha) + color * alpha
+    return np.clip(np.rint(blended), 0, 255).astype(np.uint8)
