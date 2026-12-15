@@ -9,7 +9,7 @@ distribution_policy:
   install_location: "models/ inside the application bundle"
   fallback_cache: "%APPDATA%/HumanPro/models"
   download_policy: "Only download a missing runtime asset; HTTPS and pinned SHA-256"
-  offline_policy: "The two runtime models work offline from the installed bundle"
+  offline_policy: "The three runtime models work offline from the installed bundle"
 
 runtime_assets:
   - id: face_landmarker
