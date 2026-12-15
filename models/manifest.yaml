@@ -101,6 +101,7 @@ runtime_assets:
 
   - id: user_fssd_25_v2
     file: fssd_25_8bit_v2.tflite
+    anchors_sha256: 7516ed46c04ab0fb850357b306c4c57f10af6f8ae44d6836318e7b872fc21ff6
     role: face_detection
     anchors: fssd_anchors_v2.pb
     source: user_supplied_models_bundled.zip
@@ -109,6 +110,7 @@ runtime_assets:
 
   - id: user_fssd_medium_v5
     file: fssd_medium_8bit_v5.tflite
+    anchors_sha256: 5390cab6b491eb3274b7acaa68e3bcb623eb2c7f9fccde1c97a858befbae110a
     role: face_detection
     anchors: fssd_anchors_v5.pb
     source: user_supplied_models_bundled.zip
@@ -135,13 +137,14 @@ runtime_assets:
     file: fssd_25_8bit_gray_v2.tflite
     role: grayscale_face_detection
     source: user_supplied_models_bundled.zip
-    sha256: 3f4a8d8a1b5b5f2d9a1d6f1d7f0f3b4f
+    sha256: 57dc1f2a3b9c0c5d949f21e86767d2bf319f10b09281c04005d82fef7c972fbd
     status: research_only_mlkit_fssd_variant_requires_native_preprocessing_and_anchor_decoder
 
   - id: user_fssd_medium_v5_gray
     file: fssd_medium_8bit_gray_v5.tflite
     role: grayscale_face_detection
     source: user_supplied_models_bundled.zip
+    sha256: f0590874fd3a006cb7853796a5217bc8f1b712dc904ae7a680957ff284619372
     status: research_only_mlkit_fssd_variant_requires_native_preprocessing_and_anchor_decoder
 
   - id: user_blazeface_pipeline
