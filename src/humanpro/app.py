@@ -522,38 +522,7 @@ class HumanProWindow(QMainWindow):
         if image is None:
             QMessageBox.warning(self, "HumanPro", "Не удалось открыть файл.")
             return
-        self.original = np.ascontiguousarray(image)
-        self.image_path = Path(filename)
-        self.preview.zoom = 1.0
-        self.preview.offset = QPointF(0.0, 0.0)
-        self.show_original = False
-        height, width = image.shape[:2]
-        scale = min(1.0, PREVIEW_MAX_EDGE / max(width, height))
-        self.preview_original = (
-            cv2.resize(image, (round(width * scale), round(height * scale)),
-                       interpolation=cv2.INTER_AREA)
-            if scale < 1.0 else image.copy()
-        )
-        self.export_button.setEnabled(True)
-        self.compare_button.setEnabled(True)
-        self.mask_button.setEnabled(True)
-        self.show_mask = False
-        try:
-            self._ensure_ai()
-            self.preview_mask = prepare_mask(
-                self.preview_original, self.face_masker, self.segmenter
-            )
-            self.preview_smooth = soften_image(self.preview_original, 100)
-            self.render()
-        except (RuntimeError, OSError, ValueError, cv2.error) as exc:
-            QMessageBox.warning(self, "HumanPro", f"Не удалось запустить распознавание лица: {exc}")
-            return
-        self.status.setText(
-            f"{width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп • "
-            f"{'LiteRT сегментация' if self.segmenter else 'Face Landmarker маска'} • "
-            "колесо: масштаб, перетаскивание: перемещение"
-        )
-
+        self._load_image_array(Path(filename), image)
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
 
