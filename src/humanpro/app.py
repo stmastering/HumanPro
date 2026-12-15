@@ -7,7 +7,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, Qt, QThread, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QThread, Signal
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -87,15 +87,15 @@ class ZoomableImageLabel(QLabel):
         source = self.source_pixmap
         fit = min(self.width() / source.width(), self.height() / source.height())
         scale = fit * self.zoom
-        size = source.size() * scale
+        draw_width = source.width() * scale
+        draw_height = source.height() * scale
         target = QPointF(
-            (self.width() - size.width()) / 2.0 + self.offset.x(),
-            (self.height() - size.height()) / 2.0 + self.offset.y(),
+            (self.width() - draw_width) / 2.0 + self.offset.x(),
+            (self.height() - draw_height) / 2.0 + self.offset.y(),
         )
+        target_rect = QRectF(target.x(), target.y(), draw_width, draw_height)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        painter.drawPixmap(
-            target.x(), target.y(), size.width(), size.height(), source
-        )
+        painter.drawPixmap(target_rect, source, QRectF(source.rect()))
 
     def wheelEvent(self, event: object) -> None:
         if self.source_pixmap is None:
