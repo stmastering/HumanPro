@@ -4,7 +4,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QSize, QThread, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -27,12 +27,21 @@ def collect_image_paths(paths: list[Path]) -> list[Path]:
         entry = Path(entry)
         if entry.is_dir():
             candidates = sorted(
-                (candidate for candidate in entry.rglob("*")
-                 if candidate.is_file() and candidate.suffix.lower() in SUPPORTED_IMAGE_SUFFIXES),
+                (
+                    candidate
+                    for candidate in entry.rglob("*")
+                    if candidate.is_file()
+                    and candidate.suffix.lower() in SUPPORTED_IMAGE_SUFFIXES
+                ),
                 key=lambda candidate: str(candidate).casefold(),
             )
         else:
-            candidates = [entry] if entry.is_file() and entry.suffix.lower() in SUPPORTED_IMAGE_SUFFIXES else []
+            candidates = (
+                [entry]
+                if entry.is_file()
+                and entry.suffix.lower() in SUPPORTED_IMAGE_SUFFIXES
+                else []
+            )
         for candidate in candidates:
             try:
                 resolved = candidate.resolve()
@@ -47,7 +56,6 @@ def collect_image_paths(paths: list[Path]) -> list[Path]:
 def thumbnail_tile_size(width: int, height: int) -> QSize:
     """Fixed filmstrip card size; the image itself keeps its original aspect ratio."""
     return QSize(166, 124)
-
 
 
 class ThumbnailTile(QWidget):
