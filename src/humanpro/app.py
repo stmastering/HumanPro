@@ -336,6 +336,59 @@ class BatchWorker(QThread):
         self.finished_ok.emit(succeeded, failed, state)
 
 
+class ExportWorker(QThread):
+    finished_ok = Signal(str)
+    failed = Signal(str)
+
+    def __init__(
+        self,
+        image: np.ndarray,
+        destination: Path,
+        strength: int,
+        body_operations: list[dict[str, object]],
+        lock_background: bool,
+    ) -> None:
+        super().__init__()
+        self.image = image
+        self.destination = destination
+        self.strength = strength
+        self.body_operations = body_operations
+        self.lock_background = lock_background
+
+    def run(self) -> None:
+        masker = None
+        segmenter = None
+        try:
+            masker = FaceMasker(download_asset("face_landmarker"))
+            face_mask = prepare_mask(self.image, masker, None)
+            smooth = soften_image(self.image, 100)
+            result = blend_masked_preview(
+                self.image, smooth, face_mask, self.strength
+            )
+            if self.body_operations:
+                segmenter = LiteRTPersonSegmenter(
+                    download_asset("selfie_segmentation")
+                )
+                person_mask = prepare_person_mask(self.image, segmenter)
+                result = apply_body_warp(
+                    result, person_mask, self.body_operations,
+                    lock_background=self.lock_background,
+                )
+            extension = self.destination.suffix.lower() or ".png"
+            success, encoded_output = cv2.imencode(extension, result)
+            if not success:
+                raise OSError("Не удалось закодировать файл")
+            encoded_output.tofile(str(self.destination))
+            self.finished_ok.emit(f"Экспортировано: {self.destination.name}")
+        except (OSError, ValueError, RuntimeError, cv2.error) as exc:
+            self.failed.emit(str(exc))
+        finally:
+            if masker is not None:
+                masker.close()
+            if segmenter is not None:
+                segmenter.close()
+
+
 class HumanProWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -358,8 +411,7 @@ class HumanProWindow(QMainWindow):
         self.worker: BatchWorker | None = None
         self.preview_workers: list[PreviewWorker] = []
         self.preview_generation = 0
-        self.face_masker: FaceMasker | None = None
-        self.segmenter: LiteRTPersonSegmenter | None = None
+        self.export_worker: ExportWorker | None = None
         self.thumbnail_workers: list[ThumbnailWorker] = []
 
         self.setStyleSheet("""
@@ -521,17 +573,6 @@ class HumanProWindow(QMainWindow):
         self.body_undo_button.setEnabled(False)
         self.body_clear_button.setEnabled(False)
         self.render()
-
-    def _ensure_ai(self) -> None:
-        if self.face_masker is None:
-            self.face_masker = FaceMasker(download_asset("face_landmarker"))
-        if self.segmenter is None:
-            try:
-                self.segmenter = LiteRTPersonSegmenter(
-                    download_asset("selfie_segmentation")
-                )
-            except (RuntimeError, OSError, ValueError):
-                self.segmenter = None
 
     def add_batch_files(self) -> None:
         filenames, _ = QFileDialog.getOpenFileNames(
@@ -809,6 +850,8 @@ class HumanProWindow(QMainWindow):
     def save_image(self) -> None:
         if self.original is None or self.image_path is None:
             return
+        if self.export_worker is not None and self.export_worker.isRunning():
+            return
         filename, selected_filter = QFileDialog.getSaveFileName(
             self, "Экспорт фото",
             str(self.image_path.with_name(f"{self.image_path.stem}_humanpro.png")),
@@ -818,35 +861,39 @@ class HumanProWindow(QMainWindow):
             return
         if not Path(filename).suffix:
             filename += ".png" if "PNG" in selected_filter else ".jpg"
+
+        self.open_button.setEnabled(False)
+        self.add_button.setEnabled(False)
+        self.queue.setEnabled(False)
         self.export_button.setEnabled(False)
-        self.status.setText("Экспорт исходного разрешения…")
-        QApplication.processEvents()
-        try:
-            self._ensure_ai()
-            mask = prepare_mask(self.original, self.face_masker, self.segmenter)
-            smooth = soften_image(self.original, 100)
-            result = blend_masked_preview(
-                self.original, smooth, mask, self.strength.value()
-            )
-            if self.body_operations:
-                if self.segmenter is None:
-                    raise RuntimeError("Для Body Reshape недоступна модель сегментации человека.")
-                person_mask = prepare_person_mask(self.original, self.segmenter)
-                result = apply_body_warp(
-                    result, person_mask, self.body_operations,
-                    lock_background=self.lock_background.isChecked(),
-                )
-            extension = Path(filename).suffix.lower() or ".png"
-            success, encoded_output = cv2.imencode(extension, result)
-            if not success:
-                raise OSError("Не удалось закодировать файл")
-            encoded_output.tofile(filename)
-        except (OSError, ValueError, cv2.error, RuntimeError) as exc:
-            QMessageBox.warning(self, "HumanPro", f"Ошибка экспорта: {exc}")
-        else:
-            self.status.setText(f"Экспортировано: {Path(filename).name}")
-        finally:
-            self.export_button.setEnabled(True)
+        self.strength.setEnabled(False)
+        self.status.setText("Экспорт исходного разрешения в фоновом потоке…")
+        self.export_worker = ExportWorker(
+            self.original,
+            Path(filename),
+            self.strength.value(),
+            [dict(operation) for operation in self.body_operations],
+            self.lock_background.isChecked(),
+        )
+        self.export_worker.finished_ok.connect(self._export_succeeded)
+        self.export_worker.failed.connect(self._export_failed)
+        self.export_worker.start()
+
+    def _finish_export_ui(self) -> None:
+        self.open_button.setEnabled(True)
+        self.add_button.setEnabled(True)
+        self.queue.setEnabled(True)
+        self.export_button.setEnabled(self.original is not None)
+        self.strength.setEnabled(True)
+
+    def _export_succeeded(self, message: str) -> None:
+        self._finish_export_ui()
+        self.status.setText(message)
+
+    def _export_failed(self, message: str) -> None:
+        self._finish_export_ui()
+        self.status.setText(f"Ошибка экспорта: {message}")
+        QMessageBox.warning(self, "HumanPro", message)
 
     def closeEvent(self, event: object) -> None:
         if self.worker is not None and self.worker.isRunning():
@@ -858,8 +905,8 @@ class HumanProWindow(QMainWindow):
         for worker in self.thumbnail_workers:
             if worker.isRunning():
                 worker.wait()
-        if self.face_masker is not None:
-            self.face_masker.close()
+        if self.export_worker is not None and self.export_worker.isRunning():
+            self.export_worker.wait()
         event.accept()
 
 
