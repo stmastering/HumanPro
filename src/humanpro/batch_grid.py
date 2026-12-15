@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 def thumbnail_tile_size(width: int, height: int) -> QSize:
     """Fixed filmstrip card size; the image itself keeps its original aspect ratio."""
-    return QSize(124, 128)
+    return QSize(150, 132)
 
 
 
@@ -32,18 +32,18 @@ class ThumbnailTile(QWidget):
         self.preview = QLabel("Загрузка…", self)
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setStyleSheet(
-            "background:#171717;color:#777;border-radius:4px;"
+            "background:#141414;color:#777;border:1px solid #343434;border-radius:6px;"
         )
         self.preview.setToolTip(filename)
         self.name = QLabel(Path(filename).name, self)
         self.name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.name.setToolTip(filename)
-        self.name.setStyleSheet("color:#c9c9c9;font-size:10px;")
+        self.name.setStyleSheet("color:#c9c9c9;font-size:11px;padding:1px 3px;")
         self.close_button = QToolButton(self)
         self.close_button.setText("×")
         self.close_button.setToolTip("Убрать фотографию из плёнки")
         self.close_button.setStyleSheet(
-            "QToolButton{background:#242424;color:#f0f0f0;border:1px solid #666;"
+            "QToolButton{background:rgba(20,20,20,220);color:#f0f0f0;border:1px solid #777;"
             "border-radius:11px;font-size:17px;font-weight:bold;}"
             "QToolButton:hover{background:#a34b42;border-color:#e6a49b;}"
         )
@@ -56,8 +56,8 @@ class ThumbnailTile(QWidget):
     def _apply_tile_geometry(self) -> None:
         width, height = self.tile_size.width(), self.tile_size.height()
         self.setFixedSize(self.tile_size)
-        self.preview.setGeometry(6, 6, width - 12, height - 38)
-        self.name.setGeometry(4, height - 28, width - 8, 20)
+        self.preview.setGeometry(5, 5, width - 10, height - 34)
+        self.name.setGeometry(5, height - 27, width - 10, 20)
         self.close_button.setGeometry(width - 29, 4, 23, 23)
 
     def set_thumbnail(self, pixmap: QPixmap, width: int, height: int) -> None:
@@ -119,7 +119,7 @@ class BatchGrid(QListWidget):
         self.setResizeMode(QListView.ResizeMode.Fixed)
         self.setMovement(QListView.Movement.Snap)
         self.setUniformItemSizes(False)
-        self.setGridSize(QSize(132, 136))
+        self.setGridSize(QSize(158, 140))
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
@@ -127,17 +127,29 @@ class BatchGrid(QListWidget):
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.setSpacing(8)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setWordWrap(True)
         self.setStyleSheet(
-            "QListWidget{background:#1b1b1b;border:1px solid #414141;"
-            "border-radius:5px;padding:5px;}"
-            "QListWidget::item{background:#292929;border:1px solid #3c3c3c;"
-            "border-radius:6px;}"
-            "QListWidget::item:selected{background:#3a332d;border:1px solid #bd8b5d;}"
+            "QListWidget{background:#17191d;border:1px solid #353a42;"
+            "border-radius:8px;padding:6px;}"
+            "QListWidget::item{background:#252930;border:1px solid #343a44;"
+            "border-radius:8px;}"
+            "QListWidget::item:hover{background:#303640;border:1px solid #59616e;}"
+            "QListWidget::item:selected{background:#332d27;border:2px solid #c58b58;}"
         )
+
+    def wheelEvent(self, event) -> None:
+        """Keep the filmstrip scrollbar hidden while preserving wheel navigation."""
+        delta = event.angleDelta().y() or event.angleDelta().x()
+        if delta:
+            bar = self.horizontalScrollBar()
+            bar.setValue(bar.value() - delta)
+            event.accept()
+            return
+        super().wheelEvent(event)
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls():
