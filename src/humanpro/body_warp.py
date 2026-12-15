@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+
+import cv2
+import numpy as np
+
+
+def _point(value: object, width: int, height: int) -> tuple[float, float]:
+    point = np.asarray(value, dtype=np.float32).reshape(-1)
+    if point.size != 2 or not np.isfinite(point).all():
+        raise ValueError("operation center must contain two finite coordinates")
+    # Recipe coordinates are normalized to [0, 1].
+    return float(point[0] * width), float(point[1] * height)
+
+
+def _number(operation: Mapping[str, object], key: str, default: float) -> float:
+    value = float(operation.get(key, default))
+    if not np.isfinite(value):
+        raise ValueError(f"{key} must be finite")
+    return value
+
+
+def _falloff(x: np.ndarray, y: np.ndarray, cx: float, cy: float,
+             rx: float, ry: float) -> np.ndarray:
+    rx, ry = max(1.0, abs(rx)), max(1.0, abs(ry))
+    distance = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+    # Compact, smooth radial kernel: zero at and beyond the brush boundary.
+    inside = np.clip(1.0 - distance, 0.0, 1.0)
+    return inside * inside * (3.0 - 2.0 * inside)
+
+
+def build_displacement(
+    shape: tuple[int, int],
+    operations: Iterable[Mapping[str, object]],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Build a forward displacement field from normalized, ordered recipe ops.
+
+    Supported operations: push, slim, size, width, tall, enlarge and recovery.
+    Brush radii are normalized to the shorter image edge. Strengths are
+    deliberately bounded to keep the mapping stable on ordinary portraits.
+    """
+    height, width = shape
+    if width < 2 or height < 2:
+        raise ValueError("image must be at least 2x2 pixels")
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    dx = np.zeros((height, width), np.float32)
+    dy = np.zeros((height, width), np.float32)
+    edge = float(min(width, height))
+
+    for operation in operations:
+        kind = str(operation.get("type", "")).lower()
+        if kind not in {"push", "slim", "size", "width", "tall", "enlarge", "recovery"}:
+            raise ValueError(f"unsupported body reshape operation: {kind}")
+        cx, cy = _point(operation.get("center", (0.5, 0.5)), width, height)
+        radius = float(np.clip(_number(operation, "radius", 0.18), 0.005, 1.0)) * edge
+        rx = float(np.clip(_number(operation, "radius_x", radius / edge), 0.005, 1.0)) * edge
+        ry = float(np.clip(_number(operation, "radius_y", radius / edge), 0.005, 1.0)) * edge
+        strength = float(np.clip(_number(operation, "strength", 0.25), -1.0, 1.0))
+        weight = _falloff(xx, yy, cx, cy, rx, ry)
+        ox, oy = xx - cx, yy - cy
+
+        if kind == "push":
+            direction = np.asarray(operation.get("direction", (1.0, 0.0)), np.float32).reshape(-1)
+            if direction.size != 2 or not np.isfinite(direction).all():
+                raise ValueError("push direction must contain two finite values")
+            norm = float(np.linalg.norm(direction))
+            if norm < 1e-6:
+                continue
+            direction /= norm
+            amount = strength * radius
+            dx += direction[0] * amount * weight
+            dy += direction[1] * amount * weight
+        elif kind == "slim":
+            # Pull the local horizontal contour toward the brush center.
+            dx -= ox * strength * weight
+        elif kind in {"size", "enlarge"}:
+            factor = strength if kind == "size" else abs(strength)
+            dx += ox * factor * weight
+            dy += oy * factor * weight
+        elif kind == "width":
+            dx += ox * strength * weight
+        elif kind == "tall":
+            dy += oy * strength * weight
+        elif kind == "recovery":
+            # Recovery is an operation, not a global undo: locally fade the
+            # accumulated deformation field back toward the identity map.
+            dx *= 1.0 - weight
+            dy *= 1.0 - weight
+
+    # Limit extreme accumulated offsets to avoid folds and unstable sampling.
+    limit = edge * 0.35
+    np.clip(dx, -limit, limit, out=dx)
+    np.clip(dy, -limit, limit, out=dy)
+    return dx, dy
+
+
+def apply_body_warp(
+    image: np.ndarray,
+    subject_mask: np.ndarray,
+    operations: Iterable[Mapping[str, object]],
+    *,
+    lock_background: bool = True,
+    feather: float = 0.012,
+) -> np.ndarray:
+    """Apply local geometric reshape while leaving locked background pixels intact.
+
+    image may be RGB or BGR. subject_mask is a grayscale 0..255 foreground mask.
+    Operation centers/radii are normalized to the image dimensions.
+    """
+    source = np.asarray(image)
+    mask = np.asarray(subject_mask)
+    if source.ndim != 3 or source.shape[2] != 3:
+        raise ValueError("image must have shape HxWx3")
+    if mask.ndim != 2 or mask.shape != source.shape[:2]:
+        raise ValueError("subject_mask must be grayscale and match image dimensions")
+    if not np.issubdtype(source.dtype, np.number):
+        raise ValueError("image must contain numeric pixel values")
+
+    dx, dy = build_displacement(source.shape[:2], operations)
+    if not np.any(dx) and not np.any(dy):
+        return source.copy()
+
+    height, width = mask.shape
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    # Inverse mapping for cv2.remap; border replication avoids dark seams.
+    map_x = xx - dx
+    map_y = yy - dy
+    warped = cv2.remap(
+        source, map_x, map_y, interpolation=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    alpha = np.clip(mask.astype(np.float32) / 255.0, 0.0, 1.0)
+    if lock_background:
+        moved_mask = cv2.remap(
+            alpha, map_x, map_y, interpolation=cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_CONSTANT, borderValue=0,
+        )
+        alpha = moved_mask
+    feather_px = max(0.0, float(feather) * min(width, height))
+    if feather_px > 0:
+        blur = max(0.1, feather_px / 2.0)
+        alpha = cv2.GaussianBlur(alpha, (0, 0), blur)
+    alpha = np.clip(alpha[..., None], 0.0, 1.0)
+    result = source.astype(np.float32) * (1.0 - alpha) + warped.astype(np.float32) * alpha
+    if np.issubdtype(source.dtype, np.integer):
+        limits = np.iinfo(source.dtype)
+        result = np.clip(np.rint(result), limits.min, limits.max)
+    return result.astype(source.dtype)
+
+
+__all__ = ["apply_body_warp", "build_displacement"]
