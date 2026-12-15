@@ -17,7 +17,7 @@ Independent local-first Windows portrait editor. FaceApp is used only as a publi
 - Export re-runs the selected parameters against original-resolution pixels.
 - A 45 MP 8-bit BGR source alone occupies about 129 MiB; source, output and codec buffers add to peak RAM.
 - Batch processing is sequential and uses one source/output pair at a time to bound memory.
-- Batch export runs in a worker thread and processes one source/output pair at a time. Single-photo full-resolution export currently runs synchronously in the UI thread and should be moved to a worker. Persistent schedules, pause/resume, job recovery and a disk-backed tile cache remain planned.
+- Batch export runs in a worker thread and processes one source/output pair at a time. Single-photo full-resolution export runs in a worker thread. Persistent schedules, pause/resume, job recovery and a disk-backed tile cache remain planned.
 - RAW import is a separate decode/develop stage. Never silently treat camera RAW as an ordinary 8-bit image.
 
 ## RAW and camera compatibility
@@ -29,12 +29,12 @@ Independent local-first Windows portrait editor. FaceApp is used only as a publi
 
 ## Current UI and batch workflow
 - Single-photo open, preview, before/after, effect strength and full-resolution export.
-- Multi-select raster photo import into an orientation-aware thumbnail grid, file drop from Explorer, internal drag-reordering, output-folder selection and sequential export.
-- The current batch queue is an immediate job queue, not yet a persistent calendar/clock scheduler.
+- Multi-select raster photo import into a horizontal thumbnail filmstrip, file drop from Explorer, internal drag-reordering, output-folder selection and sequential export.
+- The filmstrip is an immediate batch queue, not yet a persistent calendar/clock scheduler.
 - UI uses a dark neutral palette and essential buttons only; Lightroom is a visual mood reference, not a source of assets or copied UI.
 
 ## Planned stages
-- M0–M1.6: application foundation, UI, classical masked retouch, proxy preview and batch queue.
+- M0–M1.6: application foundation, UI, classical masked retouch, proxy preview and horizontal batch filmstrip.
 - M2: pinned model registry and LiteRT runtime integration (face detection/landmarks + person segmentation are now active).
 - M3: semantic face parsing, defect maps and region-specific masks.
 - M4: texture-preserving skin retouch, presets, undo/redo and recipe JSON.
@@ -55,9 +55,9 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 - MediaPipe Tasks Face Landmarker runs locally on a maximum 1280 px analysis proxy. Its task bundle includes face detection and 478 facial landmarks; the adapter returns a feathered face-oval mask.
 - Eye, eyebrow and lip landmark regions are removed from the smoothing mask. The mask is resized to source resolution for full-resolution export.
 - The Google MediaPipe Selfie Segmenter is executed through LiteRT for person segmentation. It is optional for face retouch and required only for Body Reshape; face smoothing does not fail if person segmentation is unavailable.
-- The current effect is OpenCV bilateral smoothing blended through the mask. This is not semantic skin parsing or neural inpainting.
+- The current effect is OpenCV bilateral smoothing blended through a geometric face-oval mask. It is not semantic skin parsing or neural inpainting.
 - Both model assets are bundled in the Windows package and verified against pinned SHA-256 hashes. Source runs can download missing assets into `%APPDATA%\\HumanPro\\models`.
-- Separate BlazeFace/FSSD files are not needed by the current pipeline. `contours.tfl` is superseded by Face Landmarker landmarks. `retouch.tflite` remains disabled until its model card, license and tensor contract are verified.
+- Separate BlazeFace/FSSD detector files are not needed while Face Landmarker is used: its task bundle already performs face detection and returns dense landmarks. A separate `contours.tfl` is likewise redundant for the current geometry adapter. The supplied archive does not include a verified semantic skin parser. `retouch.tflite` remains disabled until its model card, license and tensor contract are verified.
 - Mouse wheel scales the preview from 10% to 800%; left-drag pans the image.
 
 
@@ -71,15 +71,17 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 - Selecting an item in the batch queue loads that photo into the editor; adding a new batch selection automatically opens its first newly added photo.
 
 
-## Research analysis and recipes
 
-- `humanpro.research.analysis` loads an EXIF-oriented RGB proxy and computes a streaming SHA-256 for the original file.
-- MediaPipe Face Landmarker returns up to 20 faces with normalized 478-point landmarks, a normalized face box, approximate yaw/pitch/roll and an exploratory ITA estimate from cheek patches.
-- `humanpro.research.masks` builds separate face, skin, lip, eye, brow, nose, iris and sclera masks from landmark polygons. These geometric masks are a research baseline and require validation against annotated portraits.
-- Analysis is cached as JSON and compressed NPZ. Cache identity includes image SHA-256, analyzer version, model SHA-256, face count and proxy size. A JSON-only cache hit is rejected when masks were requested but the NPZ is absent.
-- Versioned JSON recipes define parameter ranges and operation order for natural/glam/studio presets. The schema is a parameter container; the UI renderer for every operation is not yet implemented.
-- Each analysis output can include a provenance sidecar with app/analyzer version, Git commit, Python/platform, dependency versions and active model hashes.
-- CLI entry point: `humanpro-research`. Commands: `models`, `analyze`, `recipe init`, `recipe validate`, `info`.
+## Previous Retouch Studio mask architecture (reference)
+
+The `stmastering/2` branch `work/stable-0.8.0` uses a materially better semantic-mask pipeline than the current HumanPro oval mask:
+
+- SCRFD supplies face boxes and five keypoints; MediaPipe Face Mesh landmarks provide precise eye, brow and lip exclusions.
+- BiSeNet ResNet-18 face parsing produces 19 semantic classes; the old adapter selects the upstream skin classes and maps the face crop back into the full image.
+- A separate YCbCr skin candidate mask and adaptive CIE Lab colour gate distinguish usable skin from hair, background and accessories. The pipeline keeps soft-skin, raw-candidate, clean-donor and exclusion masks separately.
+- If protected mode cannot establish a valid face/skin mask, the old pipeline deliberately performs no retouch instead of falling back to a frame-wide skin-colour mask.
+- This is the architecture worth porting into HumanPro. The supplied `models_bundled.zip` does not provide the same BiSeNet semantic parser weights; BlazeFace and `contours.tfl` are not substitutes.
+- The old source comments mark both SCRFD and BiSeNet weights as non-commercial research use. Their model licences and exact weight provenance must be cleared before bundling or distributing them. Do not copy those weights into HumanPro on the assumption that the source code licence also covers model weights.
 
 ## Windows package size strategy
 
