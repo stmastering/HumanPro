@@ -24,10 +24,23 @@ jobs:
           pip install -e ".[build]"
       - name: Lint
         run: ruff check .
+      - name: Download and verify Face Landmarker model
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" -OutFile face_landmarker.task
+          $expected = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+          $actual = (Get-FileHash face_landmarker.task -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Face Landmarker SHA-256 mismatch: $actual" }
+          Invoke-WebRequest -Uri "https://www.apache.org/licenses/LICENSE-2.0.txt" -OutFile LICENSE-APACHE-2.0.txt
       - name: Tests
         run: pytest -q
       - name: Package
-        run: pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-all cv2 --collect-all PySide6 --collect-all mediapipe --collect-all ai_edge_litert src/humanpro/__main__.py
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-all cv2 --collect-all PySide6 --collect-all mediapipe --collect-all ai_edge_litert --add-data "face_landmarker.task;." src/humanpro/__main__.py
+          New-Item -ItemType Directory -Force dist/HumanPro/LICENSES | Out-Null
+          Copy-Item LICENSE-APACHE-2.0.txt dist/HumanPro/LICENSES/Apache-2.0.txt
+          Copy-Item THIRD_PARTY_NOTICES.md dist/HumanPro/THIRD_PARTY_NOTICES.md
       - name: Zip portable build
         shell: pwsh
         run: Compress-Archive -Path dist/HumanPro -DestinationPath HumanPro-Windows-x64.zip
