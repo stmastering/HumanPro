@@ -180,12 +180,16 @@ class ZoomableImageLabel(QLabel):
             start = self.body_start
             end = QPointF(event.position())
             self.body_start = None
-            self.body_stroke.emit(
-                float(np.clip(start.x() / max(1, self.width()), 0.0, 1.0)),
-                float(np.clip(start.y() / max(1, self.height()), 0.0, 1.0)),
-                float(np.clip(end.x() / max(1, self.width()), 0.0, 1.0)),
-                float(np.clip(end.y() / max(1, self.height()), 0.0, 1.0)),
-            )
+            pixmap = self.scaled_pixmap
+            if pixmap is not None and pixmap.width() > 0 and pixmap.height() > 0:
+                left = (self.width() - pixmap.width()) / 2.0 + self.offset.x()
+                top = (self.height() - pixmap.height()) / 2.0 + self.offset.y()
+                self.body_stroke.emit(
+                    float(np.clip((start.x() - left) / pixmap.width(), 0.0, 1.0)),
+                    float(np.clip((start.y() - top) / pixmap.height(), 0.0, 1.0)),
+                    float(np.clip((end.x() - left) / pixmap.width(), 0.0, 1.0)),
+                    float(np.clip((end.y() - top) / pixmap.height(), 0.0, 1.0)),
+                )
             self.setCursor(Qt.CursorShape.CrossCursor)
             event.accept()
             return
