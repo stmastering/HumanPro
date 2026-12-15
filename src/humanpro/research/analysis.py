@@ -11,8 +11,7 @@ from PIL import Image, ImageOps
 
 from humanpro.model_manager import ensure_required_models, sha256_file
 
-from . import ANALYZER_VERSION
-from . import masks
+from . import ANALYZER_VERSION, masks
 
 CACHE_ROOT = Path(__import__("os").environ.get("LOCALAPPDATA", Path.home())) / "HumanPro" / "cache"
 
@@ -177,7 +176,9 @@ def run(image: LoadedImage, num_faces: int = 4, use_cache: bool = True,
     height, width = image.proxy_hw
     faces: list[Face] = []
     mask_bank: dict[str, np.ndarray] = {}
-    matrices = getattr(result, "facial_transformation_matrixes", None) or []
+    matrices = getattr(result, "facial_transformation_matrixes", None)
+    if matrices is None:
+        matrices = []
     for face_id, landmarks in enumerate(result.face_landmarks):
         points = np.asarray([[p.x, p.y, p.z] for p in landmarks], np.float32)
         xy = points[:, :2] * np.array([width, height], np.float32)
