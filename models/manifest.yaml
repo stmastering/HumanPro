@@ -58,12 +58,6 @@ runtime_assets:
 
   - id: retouch
     file: retouch.tflite
-    role: image_inpainting_or_retouch
-    source: user_supplied_bundle
-    status: quarantined_missing_model_card_and_verified_tensor_contract
-
-  - id: user_retouch_inpaint
-    file: retouch.tflite
     role: experimental_mask_guided_inpainting
     source: user_supplied_models_bundled.zip
     sha256: c54200d1aace2f826d4444c36afe440b7f71d5a8d31610e9166444bb40153d44
@@ -79,7 +73,7 @@ runtime_assets:
         - name: StatefulPartitionedCall:0
           shape: [1, 256, 256, 3]
           dtype: float32
-    status: experimental_not_enabled_preprocessing_and_visual_quality_validation_required
+    status: experimental_tensor_contract_verified_preprocessing_and_visual_quality_validation_required
 
   - id: user_selfie_segmentation_mlkit
     file: selfiesegmentation_mlkit-256x256-2021_01_19-v1215.f16.tflite
