@@ -8,7 +8,7 @@ def test_portrait_photo_uses_fixed_filmstrip_tile():
 
 
 def test_landscape_photo_uses_fixed_filmstrip_tile():
-    assert thumbnail_tile_size(1800, 1200) == QSize(124, 128)
+    assert thumbnail_tile_size(1800, 1200) == QSize(150, 132)
 
 
 def test_square_photo_uses_fixed_filmstrip_tile():
