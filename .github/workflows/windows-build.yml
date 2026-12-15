@@ -50,7 +50,7 @@ jobs:
         shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-all onnxruntime --collect-submodules mediapipe.tasks --hidden-import ai_edge_litert.interpreter --collect-all matplotlib --exclude-module tkinter --add-data "build_models;models" src/humanpro/__main__.py
-          $modelFiles = Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Extension -in @(".tflite", ".tfl", ".task") }
+          $modelFiles = Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Extension -in @(".tflite", ".tfl", ".task", ".onnx") }
           if ($modelFiles.Count -ne 3) { throw "Expected exactly three verified runtime models in installer, found $($modelFiles.Count)" }
           Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Name -like "libLiteRtWebGpuAccelerator.dll" -or $_.Name -like "opencv_videoio_ffmpeg*.dll" } | Remove-Item -Force
           New-Item -ItemType Directory -Force dist/HumanPro/LICENSES | Out-Null
