@@ -55,7 +55,7 @@ def _is_valid(path: Path, asset: dict[str, object]) -> bool:
     if not path.is_file() or path.stat().st_size > int(asset["max_bytes"]):
         return False
     with path.open("rb") as stream:
-        signature = stream.read(4)
+        signature = stream.read(12)
     expected_signature = bytes(asset["signature"])
     # TFLite flatbuffers store the root-table offset before the TFL3 identifier;
     # MediaPipe .task ZIP containers may also have a short leading header.
@@ -101,7 +101,7 @@ def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
         if digest.hexdigest() != asset["sha256"]:
             raise ValueError(f"SHA-256 mismatch for model asset: {asset_id}")
         with temporary.open("rb") as stream:
-            if not stream.read(4).startswith(bytes(asset["signature"])):
+            if stream.read(12).find(bytes(asset["signature"])) not in range(0, 9):
                 raise ValueError(f"Invalid model file signature: {asset_id}")
         temporary.replace(destination)
         return destination
