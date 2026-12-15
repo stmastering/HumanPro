@@ -22,10 +22,10 @@ def thumbnail_tile_size(width: int, height: int) -> QSize:
     height = max(1, int(height))
     ratio = width / height
     if ratio < 0.82:
-        return QSize(132, 204)
+        return QSize(112, 164)
     if ratio > 1.22:
-        return QSize(204, 132)
-    return QSize(164, 164)
+        return QSize(164, 112)
+    return QSize(136, 136)
 
 
 class ThumbnailTile(QWidget):
