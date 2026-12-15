@@ -101,7 +101,7 @@ def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
         if digest.hexdigest() != asset["sha256"]:
             raise ValueError(f"SHA-256 mismatch for model asset: {asset_id}")
         with temporary.open("rb") as stream:
-            if stream.read(12).find(bytes(asset["signature"])) not in range(0, 9):
+            if stream.read(12).find(bytes(asset["signature"])) not in range(9):
                 raise ValueError(f"Invalid model file signature: {asset_id}")
         temporary.replace(destination)
         return destination
