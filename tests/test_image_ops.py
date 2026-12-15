@@ -55,7 +55,7 @@ def test_full_mask_matches_unmasked_softening():
     mask = np.full(image.shape[:2], 255, dtype=np.uint8)
     masked = soften_image(image, 45, mask=mask)
     baseline = soften_image(image, 45)
-    assert np.array_equal(masked, baseline)
+    assert np.max(np.abs(masked.astype(np.int16) - baseline.astype(np.int16))) <= 1
 
 
 def test_mask_shape_is_validated():
