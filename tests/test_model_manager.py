@@ -34,7 +34,7 @@ def test_sha256_streaming_hash(tmp_path: Path) -> None:
 
 
 def test_task_zip_signature_with_two_byte_prefix(tmp_path: Path) -> None:
-    data = b"\\x00\\x00PK\\x03\\x04model"
+    data = bytes.fromhex("0000504b03046d6f64656c")
     path = tmp_path / "face_landmarker.task"
     path.write_bytes(data)
     asset = {
@@ -46,7 +46,7 @@ def test_task_zip_signature_with_two_byte_prefix(tmp_path: Path) -> None:
 
 
 def test_tflite_flatbuffer_signature_after_root_offset(tmp_path: Path) -> None:
-    data = b"\\x1c\\x00\\x00\\x00TFL3model"
+    data = bytes.fromhex("1c00000054464c336d6f64656c")
     path = tmp_path / "segmenter.tflite"
     path.write_bytes(data)
     asset = {
