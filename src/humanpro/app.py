@@ -9,6 +9,8 @@ from PySide6.QtCore import QPointF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
+    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -17,14 +19,12 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSlider,
-    QCheckBox,
-    QComboBox,
     QVBoxLayout,
     QWidget,
 )
 
-from humanpro.image_ops import blend_masked_preview, soften_image
 from humanpro.body_warp import apply_body_warp
+from humanpro.image_ops import blend_masked_preview, soften_image
 from humanpro.model_manager import ensure_required_models
 from humanpro.portrait_ai import (
     FaceMasker,
@@ -515,9 +515,7 @@ class HumanProWindow(QMainWindow):
             if abs(direction[0]) + abs(direction[1]) < 0.003:
                 direction = [1.0, 0.0]
             operation["direction"] = direction
-        elif kind in {"size", "width"} and x2 < x1:
-            operation["strength"] = -strength
-        elif kind == "tall" and y2 > y1:
+        elif (kind in {"size", "width"} and x2 < x1) or (kind == "tall" and y2 > y1):
             operation["strength"] = -strength
         self.body_operations.append(operation)
         self.body_undo_button.setEnabled(True)
