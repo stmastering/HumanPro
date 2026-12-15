@@ -65,7 +65,7 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 
 ## Responsive preview pipeline
 
-- The selected photo is decoded into a bounded preview proxy (maximum edge 1280 px) and shown immediately.
+- The selected photo is decoded into a bounded preview proxy (maximum edge 1024 px) and shown immediately.
 - Face detection, mask construction, and one maximum-strength bilateral preview are computed by a dedicated QThread worker. Older preview jobs are cancelled when a newer image is selected; generation IDs prevent stale results from replacing the current photo.
 - The strength slider uses a 25 ms single-shot timer and blends the cached original/smoothed preview through the cached soft mask. It does not rerun face detection or bilateral filtering while the slider moves.
 - The same masked blend function is used for preview, batch, and full-resolution export so the strength setting remains consistent.
