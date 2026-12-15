@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import zipfile
 from pathlib import Path
 
@@ -104,29 +105,52 @@ def person_probability(output: np.ndarray) -> np.ndarray:
     return np.clip(mask, 0.0, 1.0)
 
 
+FACE_LANDMARKER_FILENAME = "face_landmarker.task"
+
+
+def bundled_asset_path(filename: str) -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+    return base / filename
+
+
 class FaceMasker:
-    """MediaPipe face landmarks -> feathered face-region mask."""
+    """MediaPipe Tasks Face Landmarker -> feathered face-region mask."""
 
     _OVAL = (
         10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365,
         379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93,
         234, 127, 162, 21, 54, 103, 67, 109,
     )
+    _LEFT_EYE = (33, 160, 158, 133, 153, 144, 145, 163, 7, 246, 161, 159, 157, 173)
+    _RIGHT_EYE = (362, 385, 387, 263, 373, 380, 374, 390, 249, 466, 388, 386, 384, 398)
+    _LIPS = (
+        61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 308, 324, 318,
+        402, 317, 14, 87, 178, 88, 95, 78,
+    )
 
-    def __init__(self) -> None:
+    def __init__(self, model_path: Path | None = None) -> None:
         try:
             import mediapipe as mp
+            from mediapipe.tasks import python as mp_python
+            from mediapipe.tasks.python import vision
         except ImportError as exc:
             raise RuntimeError(
-                "Модуль распознавания лица MediaPipe не установлен."
+                "Модуль распознавания лица MediaPipe Tasks не установлен."
             ) from exc
         self._mp = mp
-        self._mesh = mp.solutions.face_mesh.FaceMesh(
-            static_image_mode=True,
-            max_num_faces=8,
-            refine_landmarks=True,
-            min_detection_confidence=0.5,
+        self._model_path = model_path or bundled_asset_path(FACE_LANDMARKER_FILENAME)
+        if not self._model_path.is_file():
+            raise RuntimeError(
+                f"Не найдена модель распознавания лица: {self._model_path}"
+            )
+        options = vision.FaceLandmarkerOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(self._model_path)),
+            running_mode=vision.RunningMode.IMAGE,
+            num_faces=8,
+            min_face_detection_confidence=0.5,
+            min_face_presence_confidence=0.5,
         )
+        self._mesh = vision.FaceLandmarker.create_from_options(options)
 
     def mask(self, bgr: np.ndarray) -> np.ndarray:
         height, width = bgr.shape[:2]
@@ -139,30 +163,28 @@ class FaceMasker:
         else:
             small = bgr
         rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
-        result = self._mesh.process(rgb)
+        mp_image = self._mp.Image(
+            image_format=self._mp.ImageFormat.SRGB,
+            data=np.ascontiguousarray(rgb),
+        )
+        result = self._mesh.detect(mp_image)
         mask = np.zeros(small.shape[:2], dtype=np.uint8)
-        if not result.multi_face_landmarks:
+        if not result.face_landmarks:
             return np.zeros((height, width), dtype=np.uint8)
 
         h, w = mask.shape
-        for face in result.multi_face_landmarks:
+        for face in result.face_landmarks:
             points = np.array(
-                [(int(face.landmark[i].x * w), int(face.landmark[i].y * h))
-                 for i in self._OVAL],
+                [(int(face[i].x * w), int(face[i].y * h)) for i in self._OVAL],
                 dtype=np.int32,
             )
             cv2.fillPoly(mask, [points], 255)
-            for connection_name in ("FACEMESH_LEFT_EYE", "FACEMESH_RIGHT_EYE", "FACEMESH_LIPS"):
-                connections = getattr(self._mp.solutions.face_mesh, connection_name)
-                indices = {index for pair in connections for index in pair}
+            for indices in (self._LEFT_EYE, self._RIGHT_EYE, self._LIPS):
                 feature = np.array(
-                    [(int(face.landmark[i].x * w), int(face.landmark[i].y * h))
-                     for i in indices],
+                    [(int(face[i].x * w), int(face[i].y * h)) for i in indices],
                     dtype=np.int32,
                 )
-                if len(feature) >= 3:
-                    hull = cv2.convexHull(feature)
-                    cv2.fillPoly(mask, [hull], 0)
+                cv2.fillPoly(mask, [cv2.convexHull(feature)], 0)
         if scale < 1.0:
             mask = cv2.resize(mask, (width, height), interpolation=cv2.INTER_LINEAR)
         feather = max(3, round(min(width, height) * 0.006) | 1)
