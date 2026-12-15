@@ -12,6 +12,7 @@ def soften_image(
     *,
     tile_size: int = 1024,
     progress: Callable[[int, int], None] | None = None,
+    mask: np.ndarray | None = None,
 ) -> np.ndarray:
     """Apply edge-preserving smoothing in bounded-memory tiles."""
     if image is None or image.size == 0:
@@ -20,6 +21,9 @@ def soften_image(
         raise ValueError("image must be an uint8 BGR image")
     if tile_size < 64:
         raise ValueError("tile_size must be at least 64")
+
+    if mask is not None and (mask.shape != image.shape[:2] or mask.dtype != np.uint8):
+        raise ValueError("mask must be a uint8 array matching image height and width")
 
     amount = int(np.clip(strength, 0, 100))
     if amount == 0:
@@ -51,9 +55,22 @@ def soften_image(
             )
             core = smooth[y0 - sy0:y1 - sy0, x0 - sx0:x1 - sx0]
             original_core = image[y0:y1, x0:x1]
-            result[y0:y1, x0:x1] = cv2.addWeighted(
-                original_core, 1.0 - alpha, core, alpha, 0
-            )
+            if mask is None:
+                result[y0:y1, x0:x1] = cv2.addWeighted(
+                    original_core, 1.0 - alpha, core, alpha, 0
+                )
+            else:
+                local_alpha = (
+                    mask[y0:y1, x0:x1].astype(np.float32)[..., None]
+                    * (alpha / 255.0)
+                )
+                blended = (
+                    original_core.astype(np.float32) * (1.0 - local_alpha)
+                    + core.astype(np.float32) * local_alpha
+                )
+                result[y0:y1, x0:x1] = np.clip(
+                    np.rint(blended), 0, 255
+                ).astype(np.uint8)
             completed += 1
             if progress:
                 progress(completed, total)
