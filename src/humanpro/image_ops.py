@@ -40,7 +40,6 @@ def soften_image(
     rows = (height + tile_size - 1) // tile_size
     total = rows * columns
     result = np.empty_like(image)
-    alpha = amount / 100.0 * 0.65
 
     completed = 0
     for y0 in range(0, height, tile_size):
@@ -56,13 +55,14 @@ def soften_image(
             core = smooth[y0 - sy0:y1 - sy0, x0 - sx0:x1 - sx0]
             original_core = image[y0:y1, x0:x1]
             if mask is None:
-                result[y0:y1, x0:x1] = cv2.addWeighted(
-                    original_core, 1.0 - alpha, core, alpha, 0
-                )
+                result[y0:y1, x0:x1] = core
             else:
+                # A supplied mask controls where the full-strength filtered
+                # result is used. Preview/export intensity is applied once,
+                # by blend_masked_preview, avoiding a double-strength fade.
                 local_alpha = (
                     mask[y0:y1, x0:x1].astype(np.float32)[..., None]
-                    * (alpha / 255.0)
+                    / 255.0
                 )
                 blended = (
                     original_core.astype(np.float32) * (1.0 - local_alpha)
@@ -95,7 +95,7 @@ def blend_masked_preview(
         raise ValueError("original and smoothed must be matching uint8 BGR images")
     if mask.dtype != np.uint8 or mask.shape != original.shape[:2]:
         raise ValueError("mask must be a uint8 array matching the image")
-    amount = float(np.clip(strength, 0, 100)) / 100.0 * 0.65
+    amount = float(np.clip(strength, 0, 100)) / 100.0 * 0.85
     alpha = (mask.astype(np.float32) / 255.0 * amount)[..., None]
     blended = (
         original.astype(np.float32) * (1.0 - alpha)
