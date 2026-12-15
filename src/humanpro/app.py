@@ -396,6 +396,12 @@ class HumanProWindow(QMainWindow):
         self.body_radius.setValue(22)
         self.lock_background = QCheckBox("Lock Background • защита фона")
         self.lock_background.setChecked(True)
+        self.body_undo_button = QPushButton("Отменить шаг")
+        self.body_clear_button = QPushButton("Сбросить Body")
+        self.body_undo_button.clicked.connect(self._undo_body)
+        self.body_clear_button.clicked.connect(self._clear_body)
+        self.body_undo_button.setEnabled(False)
+        self.body_clear_button.setEnabled(False)
         self.body_tool.setEnabled(False)
         self.body_strength.setEnabled(False)
         self.body_radius.setEnabled(False)
@@ -453,6 +459,10 @@ class HumanProWindow(QMainWindow):
         side.addWidget(QLabel("Радиус кисти"))
         side.addWidget(self.body_radius)
         side.addWidget(self.lock_background)
+        body_buttons = QHBoxLayout()
+        body_buttons.addWidget(self.body_undo_button)
+        body_buttons.addWidget(self.body_clear_button)
+        side.addLayout(body_buttons)
         queue_buttons = QHBoxLayout()
         queue_buttons.addWidget(self.output_button)
         queue_buttons.addWidget(self.run_button)
@@ -478,6 +488,8 @@ class HumanProWindow(QMainWindow):
         self.body_strength.setEnabled(enabled)
         self.body_radius.setEnabled(enabled)
         self.lock_background.setEnabled(enabled)
+        self.body_undo_button.setEnabled(enabled and bool(self.body_operations))
+        self.body_clear_button.setEnabled(enabled and bool(self.body_operations))
         self.preview.setCursor(Qt.CursorShape.CrossCursor if enabled else Qt.CursorShape.ArrowCursor)
         if enabled and self.preview_person_mask is None:
             self.status.setText("Для Body Reshape требуется дождаться сегментации человека.")
@@ -503,9 +515,28 @@ class HumanProWindow(QMainWindow):
             if abs(direction[0]) + abs(direction[1]) < 0.003:
                 direction = [1.0, 0.0]
             operation["direction"] = direction
+        elif kind in {"size", "width"} and x2 < x1:
+            operation["strength"] = -strength
+        elif kind == "tall" and y2 > y1:
+            operation["strength"] = -strength
         self.body_operations.append(operation)
+        self.body_undo_button.setEnabled(True)
+        self.body_clear_button.setEnabled(True)
         self.render()
         self.status.setText(f"Body Reshape • {self.body_tool.currentText()} • операций: {len(self.body_operations)}")
+
+    def _undo_body(self) -> None:
+        if self.body_operations:
+            self.body_operations.pop()
+            self.body_undo_button.setEnabled(bool(self.body_operations))
+            self.body_clear_button.setEnabled(bool(self.body_operations))
+            self.render()
+
+    def _clear_body(self) -> None:
+        self.body_operations.clear()
+        self.body_undo_button.setEnabled(False)
+        self.body_clear_button.setEnabled(False)
+        self.render()
 
     def _ensure_ai(self) -> None:
         if self.face_masker is None or self.segmenter is None:
@@ -584,6 +615,8 @@ class HumanProWindow(QMainWindow):
         self.preview_mask = None
         self.preview_person_mask = None
         self.body_operations = []
+        self.body_undo_button.setEnabled(False)
+        self.body_clear_button.setEnabled(False)
         self.preview_result = None
         self.preview_smooth = None
         self.show_mask = False
