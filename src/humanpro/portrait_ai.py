@@ -121,6 +121,16 @@ class BiSeNetFaceParser:
         )
 
 
+
+def skin_alpha_from_labels(labels: np.ndarray) -> np.ndarray:
+    """Select skin, nose and neck; retain outer ears at a gentler intensity."""
+    if labels.ndim != 2:
+        raise ValueError("Ожидается одноканальная карта классов BiSeNet")
+    alpha = np.isin(labels, BiSeNetFaceParser.SKIN_CLASSES).astype(np.float32)
+    alpha[np.isin(labels, BiSeNetFaceParser.EAR_CLASSES)] = 0.28
+    return alpha
+
+
 class FaceMasker:
     """Face Landmarker for crop localization + dense BiSeNet skin/neck parsing."""
 
@@ -199,11 +209,9 @@ class FaceMasker:
             # Convert reduced-preview landmarks back to original coordinates.
             crop, (x0, y0, x1, y1) = self._face_crop(bgr, landmarks)
             labels = self.parser.predict_labels(crop)
-            skin = np.isin(labels, BiSeNetFaceParser.SKIN_CLASSES).astype(np.float32)
             # Outer ear skin is retained gently; earrings and inner facial details
             # remain excluded by class selection.
-            ears = np.isin(labels, BiSeNetFaceParser.EAR_CLASSES)
-            skin[ears] = 0.28
+            skin = skin_alpha_from_labels(labels)
             protected = np.isin(labels, self._EYE_BROW_LIP_LABELS).astype(np.uint8)
             crop_h, crop_w = crop.shape[:2]
             for indices in self._FEATURE_LANDMARKS:
