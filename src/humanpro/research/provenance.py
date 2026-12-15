@@ -26,7 +26,7 @@ def _git_commit() -> str:
 
 def record(seed: int = 0, extra: dict | None = None) -> dict:
     versions = {}
-    for package in ("numpy", "opencv-python-headless", "mediapipe", "ai-edge-litert",
+    for package in ("numpy", "opencv-contrib-python", "mediapipe", "ai-edge-litert",
                     "Pillow", "PyYAML", "torch", "onnxruntime-directml"):
         try:
             versions[package] = metadata.version(package)
