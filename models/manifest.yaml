@@ -61,3 +61,78 @@ runtime_assets:
     role: image_inpainting_or_retouch
     source: user_supplied_bundle
     status: quarantined_missing_model_card_and_verified_tensor_contract
+
+  - id: user_retouch_inpaint
+    file: retouch.tflite
+    role: experimental_mask_guided_inpainting
+    source: user_supplied_models_bundled.zip
+    sha256: c54200d1aace2f826d4444c36afe440b7f71d5a8d31610e9166444bb40153d44
+    tensor_contract:
+      inputs:
+        - name: serving_default_mask:0
+          shape: [1, 256, 256, 1]
+          dtype: float32
+        - name: serving_default_image:0
+          shape: [1, 256, 256, 3]
+          dtype: float32
+      outputs:
+        - name: StatefulPartitionedCall:0
+          shape: [1, 256, 256, 3]
+          dtype: float32
+    status: experimental_not_enabled_preprocessing_and_visual_quality_validation_required
+
+  - id: user_selfie_segmentation_mlkit
+    file: selfiesegmentation_mlkit-256x256-2021_01_19-v1215.f16.tflite
+    role: person_segmentation
+    source: user_supplied_models_bundled.zip
+    sha256: 8d13b7fae74af625c641226813616a2117bd6bca19eb3b75574621fc08557f27
+    tensor_contract:
+      inputs: [{name: input_1, shape: [1, 256, 256, 3], dtype: float32}]
+      outputs: [{name: activation_10, shape: [1, 256, 256, 1], dtype: float32}]
+    status: experimental_duplicate_of_current_person_segmentation_role
+
+  - id: user_blazeface
+    file: blazeface.tfl
+    role: face_detection
+    source: user_supplied_models_bundled.zip
+    sha256: 4f25cc142e96b5f21b3236d2166c2e662920681f1d23942d2510e98c8af6ecdc
+    status: research_only_redundant_until_landmarker_failure_case_is_identified
+
+  - id: user_face_contours
+    file: contours.tfl
+    role: face_contours
+    source: user_supplied_models_bundled.zip
+    sha256: 84160bc0c4a749517e62f93cb2c68ab8ff49de571f70eb6d160254ca9a0789c0
+    status: research_only_potential_contour_refinement
+
+  - id: user_fssd_25_v2
+    file: fssd_25_8bit_v2.tflite
+    role: face_detection
+    anchors: fssd_anchors_v2.pb
+    source: user_supplied_models_bundled.zip
+    sha256: d8abae91b0e0af52573c38cbb0a39e34905d4a36cfe54ad59a2fe98351c7f3b4
+    status: research_only_redundant_face_detector
+
+  - id: user_fssd_medium_v5
+    file: fssd_medium_8bit_v5.tflite
+    role: face_detection
+    anchors: fssd_anchors_v5.pb
+    source: user_supplied_models_bundled.zip
+    sha256: ae2fa78e29441438e16104b815522660afb139ebf683e51672cadf88d6089ff8
+    status: research_only_redundant_face_detector
+
+  - id: user_gender
+    file: gender.tflite
+    role: demographic_classification
+    source: user_supplied_models_bundled.zip
+    sha256: 7af0f126acbd57850c7905a426bf8f08b31a35e9a6a6c07f90c7b490ef39fe81
+    status: not_used_out_of_scope_for_portrait_retouch
+
+  - id: user_mlkit_emd_models
+    files:
+      - BCLjoy_200.emd
+      - BCLlefteyeclosed_200.emd
+      - BCLrighteyeclosed_200.emd
+      - LMprec_600.emd
+    source: user_supplied_models_bundled.zip
+    status: binary_emd_format_not_yet_identified_do_not_load
