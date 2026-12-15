@@ -17,8 +17,15 @@ from PySide6.QtWidgets import (
 
 
 def thumbnail_tile_size(width: int, height: int) -> QSize:
-    """Return the fixed 150×112 filmstrip cell; the image itself is aspect-fitted."""
-    return QSize(150, 112)
+    """Preserve portrait, landscape, and square photo proportions in the filmstrip."""
+    width = max(1, int(width))
+    height = max(1, int(height))
+    ratio = width / height
+    if ratio < 0.82:
+        return QSize(112, 164)
+    if ratio > 1.22:
+        return QSize(164, 112)
+    return QSize(136, 136)
 
 
 class ThumbnailTile(QWidget):
@@ -30,16 +37,17 @@ class ThumbnailTile(QWidget):
         self.tile_size = thumbnail_tile_size(width, height)
         self.preview = QLabel("Загрузка…", self)
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setGeometry(5, 5, 140, 102)
         self.preview.setStyleSheet(
             "background:#171717;color:#777;border-radius:4px;"
         )
         self.preview.setToolTip(filename)
-        self.name = filename
+        self.name = QLabel(filename, self)
+        self.name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.name.setToolTip(filename)
+        self.name.setStyleSheet("color:#c9c9c9;font-size:10px;")
         self.close_button = QToolButton(self)
         self.close_button.setText("×")
         self.close_button.setToolTip("Убрать фотографию из плёнки")
-        self.close_button.setGeometry(123, 4, 23, 23)
         self.close_button.setStyleSheet(
             "QToolButton{background:#242424;color:#f0f0f0;border:1px solid #666;"
             "border-radius:11px;font-size:17px;font-weight:bold;}"
@@ -48,15 +56,24 @@ class ThumbnailTile(QWidget):
         self.close_button.clicked.connect(
             lambda: self.remove_requested.emit(self.filename)
         )
-        self.setFixedSize(self.tile_size)
+        self._apply_tile_geometry()
         self.setToolTip(filename)
 
+    def _apply_tile_geometry(self) -> None:
+        width, height = self.tile_size.width(), self.tile_size.height()
+        self.setFixedSize(self.tile_size)
+        self.preview.setGeometry(6, 6, width - 12, height - 38)
+        self.name.setGeometry(4, height - 28, width - 8, 20)
+        self.close_button.setGeometry(width - 29, 4, 23, 23)
+
     def set_thumbnail(self, pixmap: QPixmap, width: int, height: int) -> None:
+        self.tile_size = thumbnail_tile_size(width, height)
+        self._apply_tile_geometry()
         if pixmap.isNull():
             self.preview.setText("Не удалось прочитать")
             return
         scaled = pixmap.scaled(
-            QSize(140, 102),
+            self.preview.size(),
             Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
