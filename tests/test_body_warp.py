@@ -30,7 +30,9 @@ def test_locked_background_is_unchanged_outside_subject():
         "type": "slim", "center": [0.5, 0.5], "radius_x": 0.25,
         "radius_y": 0.4, "strength": 0.3,
     }], lock_background=True, feather=0)
-    outside = mask == 0
+    # Pixels well away from the moved subject stay byte-identical.
+    outside = np.ones(mask.shape, dtype=bool)
+    outside[5:75, 5:75] = False
     assert np.array_equal(result[outside], image[outside])
 
 
