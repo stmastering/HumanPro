@@ -59,14 +59,14 @@ jobs:
         shell: pwsh
         run: |
           $env:HUMANPRO_SELF_TEST_REPORT = Join-Path $env:RUNNER_TEMP "humanpro-face-runtime-selftest.txt"
-          & dist/HumanPro/HumanPro.exe --self-test-face-runtime
-          if ($LASTEXITCODE -ne 0) {
-            if (Test-Path $env:HUMANPRO_SELF_TEST_REPORT) {
-              Get-Content $env:HUMANPRO_SELF_TEST_REPORT
-            }
-            throw "Packaged MediaPipe Face Landmarker self-test failed (exit $LASTEXITCODE)"
+          $process = Start-Process -FilePath (Resolve-Path "dist/HumanPro/HumanPro.exe") -ArgumentList "--self-test-face-runtime" -Wait -PassThru
+          if (-not (Test-Path $env:HUMANPRO_SELF_TEST_REPORT)) {
+            throw "Packaged face runtime self-test did not create its report (process exit $($process.ExitCode))"
           }
           Get-Content $env:HUMANPRO_SELF_TEST_REPORT
+          if ($process.ExitCode -ne 0) {
+            throw "Packaged MediaPipe Face Landmarker self-test failed (exit $($process.ExitCode))"
+          }
       - name: Zip portable build
         shell: pwsh
         run: |

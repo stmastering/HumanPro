@@ -22,7 +22,7 @@ def detect_compute_backend(preference: str = "auto") -> ComputeBackend:
     if requested != "cpu":
         try:
             count = int(cv2.cuda.getCudaEnabledDeviceCount())
-            if count > 0 and hasattr(cv2.cuda, "resize"):
+            if count > 0 and hasattr(cv2.cuda, "resize") and hasattr(cv2.cuda, "createBilateralFilter"):
                 return ComputeBackend(
                     "opencv-cuda", f"CUDA device 0 of {count}", True,
                     "OpenCV CUDA is available for supported image operations; "
@@ -54,3 +54,29 @@ def resize_bgr(
         except (AttributeError, cv2.error):
             pass
     return cv2.resize(image, size, interpolation=interpolation)
+
+
+def bilateral_filter(
+    image: np.ndarray,
+    *,
+    sigma_color: float,
+    sigma_space: float,
+    preference: str = "auto",
+) -> np.ndarray:
+    """Apply CUDA bilateral filtering when available, otherwise use OpenCV CPU."""
+    if detect_compute_backend(preference).name == "opencv-cuda":
+        try:
+            gpu = cv2.cuda_GpuMat()
+            gpu.upload(np.ascontiguousarray(image))
+            diameter = max(3, int(round(sigma_space * 2 + 1)) | 1)
+            engine = cv2.cuda.createBilateralFilter(
+                cv2.CV_8UC3, -1, diameter, sigma_color, sigma_space
+            )
+            output = cv2.cuda_GpuMat()
+            engine.apply(gpu, output)
+            return output.download()
+        except (AttributeError, cv2.error, TypeError):
+            pass
+    return cv2.bilateralFilter(
+        image, d=0, sigmaColor=sigma_color, sigmaSpace=sigma_space
+    )

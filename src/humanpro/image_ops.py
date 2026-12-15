@@ -5,6 +5,8 @@ from collections.abc import Callable
 import cv2
 import numpy as np
 
+from humanpro.compute_backend import bilateral_filter
+
 
 def soften_image(
     image: np.ndarray,
@@ -162,9 +164,10 @@ def retouch_image_tiled(
         for x0 in range(0, width, tile_size):
             x1 = min(x0 + tile_size, width)
             sx0, sx1 = max(0, x0 - halo), min(width, x1 + halo)
-            smooth = cv2.bilateralFilter(
-                image[sy0:sy1, sx0:sx1], d=0,
-                sigmaColor=sigma_color, sigmaSpace=sigma_space,
+            smooth = bilateral_filter(
+                image[sy0:sy1, sx0:sx1],
+                sigma_color=sigma_color,
+                sigma_space=sigma_space,
             )
             core = smooth[y0 - sy0:y1 - sy0, x0 - sx0:x1 - sx0]
             original_core = image[y0:y1, x0:x1]
