@@ -56,7 +56,7 @@ def prepare_mask(image: np.ndarray, masker: FaceMasker,
 
 
 class ZoomableImageLabel(QLabel):
-    """Image viewport: wheel zoom and Space + left-drag pan."""
+    """Image viewport with wheel zoom and direct left-drag pan."""
 
     def __init__(self) -> None:
         super().__init__("Добавьте фотографию")
@@ -70,7 +70,6 @@ class ZoomableImageLabel(QLabel):
         self.source_pixmap: QPixmap | None = None
         self.zoom = 1.0
         self.offset = QPointF(0.0, 0.0)
-        self.space_down = False
         self.dragging = False
         self.last_mouse = QPointF()
 
@@ -119,26 +118,8 @@ class ZoomableImageLabel(QLabel):
         self.update()
         event.accept()
 
-    def keyPressEvent(self, event: object) -> None:
-        if event.key() == Qt.Key.Key_Space:
-            self.space_down = True
-            self.setCursor(Qt.CursorShape.OpenHandCursor)
-            event.accept()
-            return
-        super().keyPressEvent(event)
-
-    def keyReleaseEvent(self, event: object) -> None:
-        if event.key() == Qt.Key.Key_Space:
-            self.space_down = False
-            self.dragging = False
-            self.setCursor(Qt.CursorShape.ArrowCursor)
-            event.accept()
-            return
-        super().keyReleaseEvent(event)
-
     def mousePressEvent(self, event: object) -> None:
-        self.setFocus()
-        if self.space_down and event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton and self.source_pixmap is not None:
             self.dragging = True
             self.last_mouse = QPointF(event.position())
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
@@ -159,14 +140,10 @@ class ZoomableImageLabel(QLabel):
     def mouseReleaseEvent(self, event: object) -> None:
         if event.button() == Qt.MouseButton.LeftButton and self.dragging:
             self.dragging = False
-            self.setCursor(
-                Qt.CursorShape.OpenHandCursor if self.space_down
-                else Qt.CursorShape.ArrowCursor
-            )
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
             event.accept()
             return
         super().mouseReleaseEvent(event)
-
 
 class BatchWorker(QThread):
     progress = Signal(int, int, str)
@@ -265,7 +242,7 @@ class HumanProWindow(QMainWindow):
         """)
 
         self.preview = ZoomableImageLabel()
-        self.status = QLabel("Готово • локальная обработка • колесо: масштаб • Space + мышь: перемещение")
+        self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
         self.queue_label = QLabel("Очередь пакетной обработки")
         self.queue = QListWidget()
         self.queue.setMinimumWidth(245)
@@ -449,7 +426,7 @@ class HumanProWindow(QMainWindow):
         self.status.setText(
             f"{width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп • "
             f"{'LiteRT сегментация' if self.segmenter else 'Face Landmarker маска'} • "
-            "колесо: масштаб, Space + мышь: перемещение"
+            "колесо: масштаб, перетаскивание: перемещение"
         )
 
     def render(self, *_: object) -> None:
