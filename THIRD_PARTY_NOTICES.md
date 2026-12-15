@@ -20,6 +20,15 @@ HumanPro is configured here as a personal research build. The license of the app
 
 Both weights are downloaded and hash-verified during CI, then bundled in the application. No network connection is required to use these two models after installation.
 
+### BiSeNet Face Parsing — ResNet18 v2 ONNX
+- File: `resnet18_v2.onnx`
+- Source: https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.onnx
+- SHA-256: `e2be78c67f667d59d2ab4a21071b00954824c4c3b329dd92593afd319dd70a16`
+- Code license: MIT (yakhyo/face-parsing).
+- Weight terms: non-commercial research only; trained on CelebAMask-HQ, whose dataset terms are non-commercial.
+- Use: semantic face parsing; HumanPro combines skin (1), nose (10), neck (14) and softly weighted outer ears (7, 8), while protecting brows, eyes, lips and mouth.
+- Runtime: ONNX Runtime CPU; model is downloaded with SHA-256 verification and bundled in the portable Windows build.
+
 ## Research-only models not bundled
 
 | Model | Code license | Weight / dataset terms in supplied specification | Status |
@@ -27,7 +36,7 @@ Both weights are downloaded and hash-verified during CI, then bundled in the app
 | CodeFormer | S-Lab-1.0 | non-commercial | Not bundled: source URL, exact checkpoint and SHA-256 not pinned; license not independently verified. |
 | GFPGAN v1.4 | Apache-2.0 | non-commercial (StyleGAN2-NC + FFHQ) | Not bundled: source URL, exact checkpoint and SHA-256 not pinned; license not independently verified. |
 | Real-ESRGAN x2 | BSD-3-Clause | unknown | Blocked until checkpoint terms are verified. |
-| BiSeNet face parsing | unknown | non-commercial (CelebAMask-HQ) | Blocked until exact checkpoint and code license are verified. |
+| BiSeNet ResNet18 v2 ONNX | MIT | non-commercial (CelebAMask-HQ) | Bundled for personal/non-commercial use only; SHA-256 pinned above. |
 | InsightFace ArcFace | MIT | non-commercial (model zoo) | Not bundled: exact model, source URL and SHA-256 not pinned. |
 
 The supplied specification marks all of these entries `verified: false`; therefore the table above is a research inventory, not a legal clearance. Personal/non-commercial use does not turn an unknown license into a permission.
