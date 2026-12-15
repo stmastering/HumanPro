@@ -476,6 +476,7 @@ class HumanProWindow(QMainWindow):
         self.body_strength.setEnabled(False)
         self.lock_background.setEnabled(False)
         self.queue.currentRowChanged.connect(self.open_queued_photo)
+        self.queue.currentRowChanged.connect(self._highlight_queue_selection)
 
         self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
@@ -617,12 +618,13 @@ class HumanProWindow(QMainWindow):
             tile = ThumbnailTile(str(path), width, height)
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, str(path))
-            item.setSizeHint(QSize(174, 116))
+            item.setSizeHint(tile.sizeHint())
             self.queue.addItem(item)
             tile.remove_requested.connect(self._remove_batch_photo)
             self.queue.setItemWidget(item, tile)
 
         self.queue_count.setText(f"МАСКА  /  {len(self.batch_files)} ФОТО")
+        self._highlight_queue_selection()
         self._update_run_state()
         if added:
             self.queue.setCurrentRow(first_new_row)
@@ -670,6 +672,18 @@ class HumanProWindow(QMainWindow):
         self.thumbnail_workers = [
             worker for worker in self.thumbnail_workers if worker.isRunning()
         ]
+
+    def _highlight_queue_selection(self, *_: object) -> None:
+        for index in range(self.queue.count()):
+            tile = self.queue.itemWidget(self.queue.item(index))
+            if isinstance(tile, ThumbnailTile):
+                selected = index == self.queue.currentRow()
+                border = "#d97732" if selected else "#343434"
+                thickness = 2 if selected else 1
+                tile.preview.setStyleSheet(
+                    "background:#141414;color:#777;"
+                    f"border:{thickness}px solid {border};border-radius:6px;"
+                )
 
     def _sync_batch_order(self, *_: object) -> None:
         self.batch_files = [
