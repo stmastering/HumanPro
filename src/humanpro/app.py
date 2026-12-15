@@ -22,12 +22,12 @@ from PySide6.QtWidgets import (
 )
 
 from humanpro.image_ops import blend_masked_preview, soften_image
+from humanpro.model_manager import ensure_required_models
 from humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
     build_portrait_mask,
 )
-from humanpro.model_manager import ensure_required_models
 
 PREVIEW_MAX_EDGE = 1024
 RASTER_FILTER = "Photos (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"
