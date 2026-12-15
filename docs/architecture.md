@@ -6,7 +6,7 @@ Independent local-first Windows portrait editor. FaceApp is used only as a publi
 ## Layers
 - UI (PySide6): image preview, single-image controls, batch queue and export.
 - Application services: image document lifecycle, batch job orchestration and non-destructive edit state.
-- Processing: deterministic OpenCV operations now; model backends behind interfaces later.
+- Processing: MediaPipe Face Landmarker + LiteRT inference, with OpenCV retouch and deformation operations.
 - Model registry: manifest, file hashes, input/output contracts, runtime and license metadata.
 - Research: reproducible metrics, fixed test sets with consent, benchmark CSVs.
 
@@ -17,7 +17,7 @@ Independent local-first Windows portrait editor. FaceApp is used only as a publi
 - Export re-runs the selected parameters against original-resolution pixels.
 - A 45 MP 8-bit BGR source alone occupies about 129 MiB; source, output and codec buffers add to peak RAM.
 - Batch processing is sequential and uses one source/output pair at a time to bound memory.
-- Current export and batch items run synchronously inside a worker thread. Persistent schedules, pause/resume, cancellation UI, job recovery and a disk-backed tile cache remain planned.
+- Batch export runs in a worker thread and processes one source/output pair at a time. Single-photo full-resolution export currently runs synchronously in the UI thread and should be moved to a worker. Persistent schedules, pause/resume, job recovery and a disk-backed tile cache remain planned.
 - RAW import is a separate decode/develop stage. Never silently treat camera RAW as an ordinary 8-bit image.
 
 ## RAW and camera compatibility
@@ -29,7 +29,7 @@ Independent local-first Windows portrait editor. FaceApp is used only as a publi
 
 ## Current UI and batch workflow
 - Single-photo open, preview, before/after, effect strength and full-resolution export.
-- Multi-select raster photo import into a batch queue, output-folder selection and sequential PNG export.
+- Multi-select raster photo import into an orientation-aware thumbnail grid, file drop from Explorer, internal drag-reordering, output-folder selection and sequential export.
 - The current batch queue is an immediate job queue, not yet a persistent calendar/clock scheduler.
 - UI uses a dark neutral palette and essential buttons only; Lightroom is a visual mood reference, not a source of assets or copied UI.
 
@@ -53,10 +53,10 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 ## Face-aware retouch and viewport
 
 - MediaPipe Tasks Face Landmarker runs locally on a maximum 1280 px analysis proxy. Its task bundle includes face detection and 478 facial landmarks; the adapter returns a feathered face-oval mask.
-- Eye and lip landmark regions are removed from the smoothing mask. The mask is resized to source resolution for full-resolution export.
-- The Google MediaPipe Selfie Segmenter is executed through LiteRT. Its person mask is intersected with the face mask before the retouch blend.
+- Eye, eyebrow and lip landmark regions are removed from the smoothing mask. The mask is resized to source resolution for full-resolution export.
+- The Google MediaPipe Selfie Segmenter is executed through LiteRT for person segmentation. It is optional for face retouch and required only for Body Reshape; face smoothing does not fail if person segmentation is unavailable.
 - The current effect is OpenCV bilateral smoothing blended through the mask. This is not semantic skin parsing or neural inpainting.
-- Both model assets are downloaded on demand from pinned official Google Storage URLs, checked against SHA-256 and file signatures, then cached in `%APPDATA%\\HumanPro\\models`. No model weights are bundled in the installer. Verified cached models work offline.
+- Both model assets are bundled in the Windows package and verified against pinned SHA-256 hashes. Source runs can download missing assets into `%APPDATA%\\HumanPro\\models`.
 - Separate BlazeFace/FSSD files are not needed by the current pipeline. `contours.tfl` is superseded by Face Landmarker landmarks. `retouch.tflite` remains disabled until its model card, license and tensor contract are verified.
 - Mouse wheel scales the preview from 10% to 800%; left-drag pans the image.
 
@@ -87,5 +87,5 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 - Use MediaPipe's OpenCV contrib dependency; prune the unused FFmpeg video-I/O binary because Qt renders the UI.
 - Avoid collecting every module/data file from OpenCV and MediaPipe. Collect runtime binaries and MediaPipe Tasks modules only.
 - Exclude unused Matplotlib and tkinter from the frozen executable.
-- Bundle only the two active, pinned MediaPipe runtime models. Duplicate/unused BlazeFace, FSSD and contour models are omitted. Research-only restoration/parser weights are not silently included without exact source, checkpoint hash and license verification.
+- Bundle only the two active, pinned MediaPipe runtime models. Duplicate/unused BlazeFace, FSSD and contour models are omitted. Unverified archive weights are not loaded or packaged.
 - ZIP compression is applied after PyInstaller onedir packaging. A future installer can use LZMA/solid compression, but extraction time and antivirus false positives should be measured before changing format.
