@@ -1,4 +1,4 @@
-name: Windows build (research bundle)
+name: Windows build
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: humanpro-windows-research-final-${{ github.ref }}
+  group: humanpro-windows-final-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -48,7 +48,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-submodules mediapipe.tasks --collect-submodules humanpro.research --hidden-import ai_edge_litert.interpreter --exclude-module matplotlib --exclude-module tkinter --add-data "build_models;models" src/humanpro/__main__.py
+          pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-submodules mediapipe.tasks --hidden-import ai_edge_litert.interpreter --exclude-module matplotlib --exclude-module tkinter --add-data "build_models;models" src/humanpro/__main__.py
           $modelFiles = Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Extension -in @(".tflite", ".tfl", ".task") }
           if ($modelFiles.Count -ne 2) { throw "Expected exactly two verified runtime models in installer, found $($modelFiles.Count)" }
           Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Name -like "libLiteRtWebGpuAccelerator.dll" -or $_.Name -like "opencv_videoio_ffmpeg*.dll" } | Remove-Item -Force
