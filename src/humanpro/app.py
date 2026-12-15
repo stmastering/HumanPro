@@ -10,7 +10,6 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
-    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -413,25 +412,16 @@ class HumanProWindow(QMainWindow):
 
         self.preview = ZoomableImageLabel()
         self.preview.body_frame_changed.connect(self._set_body_frame)
-        self.preview.body_stroke.connect(self._add_body_stroke)
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
         self.queue_label = QLabel("Очередь пакетной обработки")
         self.queue = QListWidget()
         self.queue.setMinimumWidth(245)
         self.body_toggle = QCheckBox("Режим Reshape тела")
         self.body_toggle.toggled.connect(self._set_body_mode)
-        self.body_tool = QComboBox()
-        for label, key in (("Reshape / Push", "push"), ("Slim", "slim"),
-                           ("Size", "size"), ("Width", "width"),
-                           ("Tall", "tall"), ("Enlarge", "enlarge"),
-                           ("Recovery", "recovery")):
-            self.body_tool.addItem(label, key)
         self.body_strength = QSlider(Qt.Orientation.Horizontal)
         self.body_strength.setRange(1, 100)
         self.body_strength.setValue(30)
-        self.body_radius = QSlider(Qt.Orientation.Horizontal)
-        self.body_radius.setRange(5, 50)
-        self.body_radius.setValue(22)
+        self.body_strength.valueChanged.connect(self.render)
         self.lock_background = QCheckBox("Lock Background • защита фона")
         self.lock_background.setChecked(True)
         self.body_undo_button = QPushButton("Отменить шаг")
@@ -440,9 +430,7 @@ class HumanProWindow(QMainWindow):
         self.body_clear_button.clicked.connect(self._clear_body)
         self.body_undo_button.setEnabled(False)
         self.body_clear_button.setEnabled(False)
-        self.body_tool.setEnabled(False)
         self.body_strength.setEnabled(False)
-        self.body_radius.setEnabled(False)
         self.lock_background.setEnabled(False)
         self.queue.currentRowChanged.connect(self.open_queued_photo)
 
@@ -520,13 +508,10 @@ class HumanProWindow(QMainWindow):
         self.preview.body_edit_enabled = enabled
         self.preview.update()
         self.preview.setCursor(Qt.CursorShape.CrossCursor if enabled else Qt.CursorShape.OpenHandCursor)
-        self.body_tool.setEnabled(enabled)
         self.body_strength.setEnabled(enabled)
-        self.body_radius.setEnabled(False)
         self.lock_background.setEnabled(enabled)
         self.body_undo_button.setEnabled(enabled and bool(self.body_operations))
         self.body_clear_button.setEnabled(enabled and bool(self.body_operations))
-        self.preview.setCursor(Qt.CursorShape.CrossCursor if enabled else Qt.CursorShape.ArrowCursor)
         if enabled and self.preview_person_mask is None:
             self.status.setText("Для Body Reshape требуется дождаться сегментации человека.")
         elif enabled:
@@ -540,7 +525,7 @@ class HumanProWindow(QMainWindow):
         self.body_operations = [{
             "type": "width",
             "frame": [float(left), 0.12, float(right), 0.92],
-            "strength": self.body_strength.value() / 100.0,
+            "strength": float(np.clip((float(right) - float(left) - 0.40) * 1.5 * self.body_strength.value() / 30.0, -0.65, 0.65)),
         }]
         self.body_undo_button.setEnabled(True)
         self.body_clear_button.setEnabled(True)
