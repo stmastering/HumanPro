@@ -17,11 +17,14 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSlider,
+    QCheckBox,
+    QComboBox,
     QVBoxLayout,
     QWidget,
 )
 
 from humanpro.image_ops import blend_masked_preview, soften_image
+from humanpro.body_warp import apply_body_warp
 from humanpro.model_manager import ensure_required_models
 from humanpro.portrait_ai import (
     FaceMasker,
@@ -30,6 +33,16 @@ from humanpro.portrait_ai import (
 )
 
 PREVIEW_MAX_EDGE = 1024
+
+
+def prepare_person_mask(image: np.ndarray, segmenter: LiteRTPersonSegmenter) -> np.ndarray:
+    probability = segmenter.predict(image)
+    mask = np.clip((probability - 0.18) / 0.62, 0.0, 1.0)
+    binary = np.uint8(mask > 0.08) * 255
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
+    feather = max(3, (min(image.shape[:2]) // 160) | 1)
+    return cv2.GaussianBlur(binary, (feather, feather), 0)
 RASTER_FILTER = "Photos (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"
 
 
@@ -49,7 +62,9 @@ def prepare_mask(image: np.ndarray, masker: FaceMasker,
 
 
 class ZoomableImageLabel(QLabel):
-    """Image viewport with wheel zoom and direct left-drag pan."""
+    """Image viewport with wheel zoom, pan and optional body brush gestures."""
+
+    body_stroke = Signal(float, float, float, float)
 
     def __init__(self) -> None:
         super().__init__("Добавьте фотографию")
@@ -67,6 +82,8 @@ class ZoomableImageLabel(QLabel):
         self.dragging = False
         self.last_mouse = QPointF()
         self.scaled_pixmap: QPixmap | None = None
+        self.body_edit_enabled = False
+        self.body_start: QPointF | None = None
 
     def set_image(self, pixmap: QPixmap) -> None:
         if pixmap.isNull():
@@ -135,6 +152,11 @@ class ZoomableImageLabel(QLabel):
         event.accept()
 
     def mousePressEvent(self, event: object) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.source_pixmap is not None and self.body_edit_enabled:
+            self.body_start = QPointF(event.position())
+            self.setCursor(Qt.CursorShape.CrossCursor)
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and self.source_pixmap is not None:
             self.dragging = True
             self.last_mouse = QPointF(event.position())
@@ -154,6 +176,19 @@ class ZoomableImageLabel(QLabel):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: object) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.body_start is not None:
+            start = self.body_start
+            end = QPointF(event.position())
+            self.body_start = None
+            self.body_stroke.emit(
+                float(np.clip(start.x() / max(1, self.width()), 0.0, 1.0)),
+                float(np.clip(start.y() / max(1, self.height()), 0.0, 1.0)),
+                float(np.clip(end.x() / max(1, self.width()), 0.0, 1.0)),
+                float(np.clip(end.y() / max(1, self.height()), 0.0, 1.0)),
+            )
+            self.setCursor(Qt.CursorShape.CrossCursor)
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and self.dragging:
             self.dragging = False
             self.setCursor(Qt.CursorShape.OpenHandCursor)
@@ -167,7 +202,7 @@ class ZoomableImageLabel(QLabel):
         super().leaveEvent(event)
 
 class PreviewWorker(QThread):
-    completed = Signal(int, object, object)
+    completed = Signal(int, object, object, object)
     failed = Signal(int, str)
 
     def __init__(self, image: np.ndarray, generation: int) -> None:
@@ -188,10 +223,11 @@ class PreviewWorker(QThread):
                 return
             segmenter = LiteRTPersonSegmenter(models["selfie_segmentation"])
             mask = prepare_mask(self.image, masker, segmenter)
+            person_mask = prepare_person_mask(self.image, segmenter)
             if self._cancel_requested:
                 return
             smooth = soften_image(self.image, 100)
-            self.completed.emit(self.generation, mask, smooth)
+            self.completed.emit(self.generation, mask, person_mask, smooth)
         except (RuntimeError, OSError, ValueError, cv2.error) as exc:
             self.failed.emit(self.generation, str(exc))
         finally:
@@ -300,7 +336,9 @@ class HumanProWindow(QMainWindow):
         self.preview_original: np.ndarray | None = None
         self.preview_result: np.ndarray | None = None
         self.preview_mask: np.ndarray | None = None
+        self.preview_person_mask: np.ndarray | None = None
         self.preview_smooth: np.ndarray | None = None
+        self.body_operations: list[dict[str, object]] = []
         self.image_path: Path | None = None
         self.show_original = False
         self.show_mask = False
@@ -333,10 +371,31 @@ class HumanProWindow(QMainWindow):
         """)
 
         self.preview = ZoomableImageLabel()
+        self.preview.body_stroke.connect(self._add_body_stroke)
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
         self.queue_label = QLabel("Очередь пакетной обработки")
         self.queue = QListWidget()
         self.queue.setMinimumWidth(245)
+        self.body_toggle = QCheckBox("Режим Reshape тела")
+        self.body_toggle.toggled.connect(self._set_body_mode)
+        self.body_tool = QComboBox()
+        for label, key in (("Reshape / Push", "push"), ("Slim", "slim"),
+                           ("Size", "size"), ("Width", "width"),
+                           ("Tall", "tall"), ("Enlarge", "enlarge"),
+                           ("Recovery", "recovery")):
+            self.body_tool.addItem(label, key)
+        self.body_strength = QSlider(Qt.Orientation.Horizontal)
+        self.body_strength.setRange(1, 100)
+        self.body_strength.setValue(30)
+        self.body_radius = QSlider(Qt.Orientation.Horizontal)
+        self.body_radius.setRange(5, 50)
+        self.body_radius.setValue(22)
+        self.lock_background = QCheckBox("Lock Background • защита фона")
+        self.lock_background.setChecked(True)
+        self.body_tool.setEnabled(False)
+        self.body_strength.setEnabled(False)
+        self.body_radius.setEnabled(False)
+        self.lock_background.setEnabled(False)
         self.queue.currentRowChanged.connect(self.open_queued_photo)
 
         self.preview_timer = QTimer(self)
@@ -382,6 +441,14 @@ class HumanProWindow(QMainWindow):
         side = QVBoxLayout()
         side.addWidget(self.queue_label)
         side.addWidget(self.queue, 1)
+        side.addWidget(self.body_toggle)
+        side.addWidget(QLabel("Инструмент деформации"))
+        side.addWidget(self.body_tool)
+        side.addWidget(QLabel("Интенсивность"))
+        side.addWidget(self.body_strength)
+        side.addWidget(QLabel("Радиус кисти"))
+        side.addWidget(self.body_radius)
+        side.addWidget(self.lock_background)
         queue_buttons = QHBoxLayout()
         queue_buttons.addWidget(self.output_button)
         queue_buttons.addWidget(self.run_button)
@@ -400,6 +467,41 @@ class HumanProWindow(QMainWindow):
         root = QWidget()
         root.setLayout(layout)
         self.setCentralWidget(root)
+
+    def _set_body_mode(self, enabled: bool) -> None:
+        self.preview.body_edit_enabled = enabled
+        self.body_tool.setEnabled(enabled)
+        self.body_strength.setEnabled(enabled)
+        self.body_radius.setEnabled(enabled)
+        self.lock_background.setEnabled(enabled)
+        self.preview.setCursor(Qt.CursorShape.CrossCursor if enabled else Qt.CursorShape.ArrowCursor)
+        if enabled and self.preview_person_mask is None:
+            self.status.setText("Для Body Reshape требуется дождаться сегментации человека.")
+        elif enabled:
+            self.status.setText("Body Reshape: проведите мышью по фото • Push задаёт направление перетаскиванием")
+        self.render()
+
+    def _add_body_stroke(self, x1: float, y1: float, x2: float, y2: float) -> None:
+        if self.preview_person_mask is None:
+            self.status.setText("Маска человека ещё не готова.")
+            return
+        kind = str(self.body_tool.currentData())
+        strength = self.body_strength.value() / 100.0
+        radius = self.body_radius.value() / 100.0
+        center = [(x1 + x2) / 2.0, (y1 + y2) / 2.0]
+        operation: dict[str, object] = {
+            "type": kind, "center": center, "radius": radius,
+            "radius_x": radius, "radius_y": max(radius, radius * 1.7),
+            "strength": strength,
+        }
+        if kind == "push":
+            direction = [x2 - x1, y2 - y1]
+            if abs(direction[0]) + abs(direction[1]) < 0.003:
+                direction = [1.0, 0.0]
+            operation["direction"] = direction
+        self.body_operations.append(operation)
+        self.render()
+        self.status.setText(f"Body Reshape • {self.body_tool.currentText()} • операций: {len(self.body_operations)}")
 
     def _ensure_ai(self) -> None:
         if self.face_masker is None or self.segmenter is None:
@@ -476,6 +578,8 @@ class HumanProWindow(QMainWindow):
         )
         self._show(self.preview_original)
         self.preview_mask = None
+        self.preview_person_mask = None
+        self.body_operations = []
         self.preview_result = None
         self.preview_smooth = None
         self.show_mask = False
@@ -496,10 +600,11 @@ class HumanProWindow(QMainWindow):
         self.preview_worker.finished.connect(self._cleanup_preview_workers)
         self.preview_worker.start()
 
-    def _preview_ready(self, generation: int, mask: np.ndarray, smooth: np.ndarray) -> None:
+    def _preview_ready(self, generation: int, mask: np.ndarray, person_mask: np.ndarray, smooth: np.ndarray) -> None:
         if generation != self.preview_generation:
             return
         self.preview_mask = mask
+        self.preview_person_mask = person_mask
         self.preview_smooth = smooth
         self.compare_button.setEnabled(True)
         self.mask_button.setEnabled(True)
@@ -585,6 +690,11 @@ class HumanProWindow(QMainWindow):
             self.preview_original, self.preview_smooth, self.preview_mask,
             self.strength.value(),
         )
+        if self.body_operations and self.preview_person_mask is not None:
+            self.preview_result = apply_body_warp(
+                self.preview_result, self.preview_person_mask, self.body_operations,
+                lock_background=self.lock_background.isChecked(),
+            )
         if self.show_mask:
             self._show(cv2.cvtColor(self.preview_mask, cv2.COLOR_GRAY2BGR))
         else:
@@ -640,6 +750,12 @@ class HumanProWindow(QMainWindow):
             result = blend_masked_preview(
                 self.original, smooth, mask, self.strength.value()
             )
+            if self.body_operations:
+                person_mask = prepare_person_mask(self.original, self.segmenter)
+                result = apply_body_warp(
+                    result, person_mask, self.body_operations,
+                    lock_background=self.lock_background.isChecked(),
+                )
             if not cv2.imwrite(filename, result):
                 raise OSError("Не удалось записать файл")
         except (OSError, ValueError, cv2.error, RuntimeError) as exc:
