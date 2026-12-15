@@ -109,3 +109,37 @@ def test_preview_strength_is_applied_once_to_full_filtered_image():
     assert np.mean(np.abs(full.astype(np.int16) - image.astype(np.int16))) > np.mean(
         np.abs(half.astype(np.int16) - image.astype(np.int16))
     )
+
+
+def test_overlay_mask_film_keeps_unmasked_pixels_unchanged():
+    from humanpro.image_ops import overlay_mask_film
+
+    image = np.full((12, 16, 3), 80, dtype=np.uint8)
+    mask = np.zeros((12, 16), dtype=np.uint8)
+    mask[:, :8] = 255
+    result = overlay_mask_film(image, mask)
+
+    assert np.array_equal(result[:, 8:], image[:, 8:])
+    assert np.any(result[:, :8] != image[:, :8])
+
+
+def test_overlay_mask_film_respects_soft_edges_and_zero_opacity():
+    from humanpro.image_ops import overlay_mask_film
+
+    image = np.full((8, 8, 3), 100, dtype=np.uint8)
+    mask = np.zeros((8, 8), dtype=np.uint8)
+    mask[2:6, 2:6] = 128
+    soft = overlay_mask_film(image, mask, opacity=0.5)
+    zero = overlay_mask_film(image, mask, opacity=0.0)
+
+    assert np.array_equal(zero, image)
+    assert np.all(soft[2:6, 2:6] != image[2:6, 2:6])
+    assert np.array_equal(soft[0, 0], image[0, 0])
+
+
+def test_overlay_mask_film_validates_mask_shape():
+    from humanpro.image_ops import overlay_mask_film
+
+    image = np.zeros((8, 8, 3), dtype=np.uint8)
+    with pytest.raises(ValueError):
+        overlay_mask_film(image, np.zeros((4, 4), dtype=np.uint8))
