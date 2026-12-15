@@ -46,15 +46,15 @@ models:
     file: selfiesegmentation_mlkit-256x256-2021_01_19-v1215.f16.tflite
     role: person_segmentation
     runtime: ai-edge-litert
-    source: user_supplied_bundle
-    code_license: TODO(verify)
-    weights_license: TODO(verify)
+    source: Google ML Kit Selfie Segmentation model card; user_supplied_bundle
+    code_license: Apache-2.0 (MediaPipe / ML Kit model card)
+    weights_license: Apache-2.0 (model card; binary identity still hash-checked locally)
     training_dataset: TODO(verify)
-    revision: TODO(verify)
+    revision: ML Kit Selfie Segmentation
     sha256: 8d13b7fae74af625c641226813616a2117bd6bca19eb3b75574621fc08557f27
-    input_contract: inspected_at_runtime_on_import
-    output_contract: inspected_at_runtime_on_import
-    status: local_import_supported_not_validated
+    input_contract: 1x256x256x3 RGB float32 normalized to [0,1]
+    output_contract: 1x256x256x2 background/person logits; softmax over final axis; select person channel 1
+    status: adapter_implemented_runtime_test_pending
 
   - id: fssd_25_v2
     file: fssd_25_8bit_v2.tflite
