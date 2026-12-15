@@ -385,8 +385,10 @@ class HumanProWindow(QMainWindow):
         self.setCentralWidget(root)
 
     def _ensure_ai(self) -> None:
-        if self.face_masker is None:
-            self.face_masker = FaceMasker()
+        if self.face_masker is None or self.segmenter is None:
+            models = ensure_required_models()
+            self.face_masker = FaceMasker(models["face_landmarker"])
+            self.segmenter = LiteRTPersonSegmenter(models["selfie_segmentation"])
 
     def install_model(self) -> None:
         if self.model_worker is not None and self.model_worker.isRunning():
