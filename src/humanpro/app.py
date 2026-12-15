@@ -31,7 +31,7 @@ from humanpro.portrait_ai import (
     import_model_archive,
 )
 
-PREVIEW_MAX_EDGE = 1280
+PREVIEW_MAX_EDGE = 1024
 RASTER_FILTER = "Photos (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"
 MODEL_FILTER = "Model archive (*.zip)"
 
