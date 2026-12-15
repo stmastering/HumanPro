@@ -16,6 +16,34 @@ from PySide6.QtWidgets import (
 )
 
 
+SUPPORTED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}
+
+
+def collect_image_paths(paths: list[Path]) -> list[Path]:
+    """Expand dropped files/folders into a stable, de-duplicated image list."""
+    collected: list[Path] = []
+    seen: set[Path] = set()
+    for entry in paths:
+        entry = Path(entry)
+        if entry.is_dir():
+            candidates = sorted(
+                (candidate for candidate in entry.rglob("*")
+                 if candidate.is_file() and candidate.suffix.lower() in SUPPORTED_IMAGE_SUFFIXES),
+                key=lambda candidate: str(candidate).casefold(),
+            )
+        else:
+            candidates = [entry] if entry.is_file() and entry.suffix.lower() in SUPPORTED_IMAGE_SUFFIXES else []
+        for candidate in candidates:
+            try:
+                resolved = candidate.resolve()
+            except OSError:
+                continue
+            if resolved not in seen:
+                seen.add(resolved)
+                collected.append(candidate)
+    return collected
+
+
 def thumbnail_tile_size(width: int, height: int) -> QSize:
     """Fixed filmstrip card size; the image itself keeps its original aspect ratio."""
     return QSize(166, 124)
