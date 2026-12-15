@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from humanpro.batch_grid import BatchGrid, ThumbnailTile, ThumbnailWorker
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import blend_masked_preview, soften_image
-from humanpro.model_manager import ensure_required_models
+from humanpro.model_manager import download_asset
 from humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
@@ -253,13 +253,21 @@ class PreviewWorker(QThread):
     def run(self) -> None:
         masker = None
         try:
-            models = ensure_required_models()
-            masker = FaceMasker(models["face_landmarker"])
+            face_model = download_asset("face_landmarker")
+            masker = FaceMasker(face_model)
             if self._cancel_requested:
                 return
-            segmenter = LiteRTPersonSegmenter(models["selfie_segmentation"])
+            try:
+                segmenter = LiteRTPersonSegmenter(download_asset("selfie_segmentation"))
+            except (RuntimeError, OSError, ValueError):
+                # Person segmentation is only required by Body Reshape.
+                # Face retouch must remain available when this optional model fails.
+                segmenter = None
             mask = prepare_mask(self.image, masker, segmenter)
-            person_mask = prepare_person_mask(self.image, segmenter)
+            person_mask = (
+                prepare_person_mask(self.image, segmenter)
+                if segmenter is not None else None
+            )
             if self._cancel_requested:
                 return
             smooth = soften_image(self.image, 100)
@@ -269,6 +277,8 @@ class PreviewWorker(QThread):
         finally:
             if masker is not None:
                 masker.close()
+            if segmenter is not None:
+                segmenter.close()
 
 class BatchWorker(QThread):
     progress = Signal(int, int, str)
@@ -289,12 +299,10 @@ class BatchWorker(QThread):
         masker = None
         segmenter = None
         try:
-            models = ensure_required_models()
-            masker = FaceMasker(models["face_landmarker"])
-            segmenter = LiteRTPersonSegmenter(models["selfie_segmentation"])
+            masker = FaceMasker(download_asset("face_landmarker"))
         except (RuntimeError, OSError, ValueError, cv2.error):
             failed += len(self.files)
-            self.finished_ok.emit(0, failed, "failed: AI runtime unavailable")
+            self.finished_ok.emit(0, failed, "failed: face runtime unavailable")
             return
         self.output_dir.mkdir(parents=True, exist_ok=True)
         total = len(self.files)
@@ -307,7 +315,7 @@ class BatchWorker(QThread):
                     image = cv2.imread(str(source_path), cv2.IMREAD_COLOR)
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
-                    mask = prepare_mask(image, masker, segmenter)
+                    mask = prepare_mask(image, masker, None)
                     smooth = soften_image(image, 100)
                     result = blend_masked_preview(image, smooth, mask, self.strength)
                     destination = self.output_dir / f"{source_path.stem}_humanpro.png"
@@ -379,6 +387,7 @@ class HumanProWindow(QMainWindow):
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
         self.body_toggle = QCheckBox("Режим Reshape тела")
+        self.body_toggle.setEnabled(False)
         self.body_toggle.toggled.connect(self._set_body_mode)
         self.body_strength = QSlider(Qt.Orientation.Horizontal)
         self.body_strength.setRange(1, 100)
@@ -510,10 +519,15 @@ class HumanProWindow(QMainWindow):
         self.render()
 
     def _ensure_ai(self) -> None:
-        if self.face_masker is None or self.segmenter is None:
-            models = ensure_required_models()
-            self.face_masker = FaceMasker(models["face_landmarker"])
-            self.segmenter = LiteRTPersonSegmenter(models["selfie_segmentation"])
+        if self.face_masker is None:
+            self.face_masker = FaceMasker(download_asset("face_landmarker"))
+        if self.segmenter is None:
+            try:
+                self.segmenter = LiteRTPersonSegmenter(
+                    download_asset("selfie_segmentation")
+                )
+            except (RuntimeError, OSError, ValueError):
+                self.segmenter = None
 
     def add_batch_files(self) -> None:
         filenames, _ = QFileDialog.getOpenFileNames(
@@ -568,7 +582,8 @@ class HumanProWindow(QMainWindow):
                 continue
             tile = self.queue.itemWidget(item)
             if isinstance(tile, ThumbnailTile):
-                tile.set_thumbnail(QPixmap.fromImage(image))
+                tile.set_thumbnail(QPixmap.fromImage(image), width, height)
+                item.setSizeHint(tile.sizeHint())
                 self.queue.doItemsLayout()
             break
 
@@ -660,11 +675,17 @@ class HumanProWindow(QMainWindow):
         self.preview_mask = mask
         self.preview_person_mask = person_mask
         self.preview_smooth = smooth
+        self.body_toggle.setEnabled(person_mask is not None)
         self.compare_button.setEnabled(True)
         self.mask_button.setEnabled(True)
         self.render()
         if not np.any(mask):
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
+        elif person_mask is None:
+            self.status.setText(
+                f"Ретушь лица готова • сегментация тела недоступна • "
+                f"{self.image_path.name if self.image_path else ''}"
+            )
         else:
             self.status.setText(f"Готово • {self.image_path.name if self.image_path else ''}")
 
@@ -726,17 +747,8 @@ class HumanProWindow(QMainWindow):
         path = Path(filename)
         if path in self.batch_files:
             self.queue.setCurrentRow(self.batch_files.index(path))
-            return
-        self._add_batch_paths([path])
-        return
-        try:
-            image = cv2.imdecode(np.fromfile(filename, dtype=np.uint8), cv2.IMREAD_COLOR)
-        except (OSError, cv2.error):
-            image = None
-        if image is None:
-            QMessageBox.warning(self, "HumanPro", "Не удалось открыть файл.")
-            return
-        self._load_image_array(Path(filename), image)
+        else:
+            self._add_batch_paths([path])
 
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
@@ -811,6 +823,8 @@ class HumanProWindow(QMainWindow):
                 self.original, smooth, mask, self.strength.value()
             )
             if self.body_operations:
+                if self.segmenter is None:
+                    raise RuntimeError("Для Body Reshape недоступна модель сегментации человека.")
                 person_mask = prepare_person_mask(self.original, self.segmenter)
                 result = apply_body_warp(
                     result, person_mask, self.body_operations,
