@@ -55,7 +55,7 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 
 ## Face-aware retouch and viewport
 
-- MediaPipe Face Mesh runs locally on a maximum 1280 px analysis proxy and returns a feathered face-oval mask.
+- MediaPipe Tasks Face Landmarker runs locally on a maximum 1280 px analysis proxy. The bundled official task model includes face detection and 478 facial landmarks; the adapter returns a feathered face-oval mask.
 - Eye and lip landmark regions are removed from the smoothing mask. The mask is resized to source resolution for full-resolution tiled export.
 - OpenCV bilateral smoothing is blended per tile using the mask, so pixels outside the detected face region remain unchanged.
 - Optional person segmentation is provided by the user's ML Kit selfie-segmentation TFLite file through LiteRT's Python Interpreter. Its model card specifies RGB float input normalized to [0,1] and two output channels (background/person); the adapter applies softmax and selects the person channel. The person mask is intersected with the face mask. Model import extracts only the known filename from the selected ZIP and checks the TFLite magic header. The official ML Kit model card states Apache 2.0 licensing.
