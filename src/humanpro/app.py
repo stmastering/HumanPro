@@ -252,6 +252,7 @@ class PreviewWorker(QThread):
 
     def run(self) -> None:
         masker = None
+        segmenter = None
         try:
             face_model = download_asset("face_landmarker")
             masker = FaceMasker(face_model)
@@ -646,6 +647,8 @@ class HumanProWindow(QMainWindow):
         self._show(self.preview_original)
         self.preview_mask = None
         self.preview_person_mask = None
+        self.body_toggle.setChecked(False)
+        self.body_toggle.setEnabled(False)
         self.body_operations = []
         self.body_undo_button.setEnabled(False)
         self.body_clear_button.setEnabled(False)
