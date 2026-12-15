@@ -56,7 +56,7 @@ jobs:
           New-Item -ItemType Directory -Force dist/HumanPro/LICENSES | Out-Null
           Copy-Item LICENSE-APACHE-2.0.txt dist/HumanPro/LICENSES/Apache-2.0.txt
           Copy-Item THIRD_PARTY_NOTICES.md dist/HumanPro/THIRD_PARTY_NOTICES.md
-      - name: Test packaged face recognition runtime
+      - name: Test packaged face landmark and BiSeNet parsing runtime
         shell: pwsh
         run: |
           $env:HUMANPRO_SELF_TEST_REPORT = Join-Path $env:RUNNER_TEMP "humanpro-face-runtime-selftest.txt"
@@ -66,7 +66,7 @@ jobs:
           }
           Get-Content $env:HUMANPRO_SELF_TEST_REPORT
           if ($process.ExitCode -ne 0) {
-            throw "Packaged MediaPipe Face Landmarker self-test failed (exit $($process.ExitCode))"
+            throw "Packaged MediaPipe and BiSeNet self-test failed (exit $($process.ExitCode))"
           }
       - name: Zip portable build
         shell: pwsh
