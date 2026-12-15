@@ -76,8 +76,6 @@ class ZoomableImageLabel(QLabel):
 
     def set_image(self, pixmap: QPixmap) -> None:
         self.source_pixmap = pixmap
-        self.zoom = 1.0
-        self.offset = QPointF(0.0, 0.0)
         self.update()
 
     def paintEvent(self, event: object) -> None:
@@ -428,6 +426,8 @@ class HumanProWindow(QMainWindow):
             return
         self.original = np.ascontiguousarray(image)
         self.image_path = Path(filename)
+        self.preview.zoom = 1.0
+        self.preview.offset = QPointF(0.0, 0.0)
         self.show_original = False
         height, width = image.shape[:2]
         scale = min(1.0, PREVIEW_MAX_EDGE / max(width, height))
