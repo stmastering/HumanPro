@@ -1,4 +1,12 @@
 schema_version: 1
+runtime_assets:
+  - id: face_landmarker
+    file: face_landmarker.task
+    source: Google MediaPipe official model host
+    license: Apache-2.0
+    sha256: 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
+    status: downloaded_hash_verified_and_bundled
+
 models:
   - id: blazeface
     file: blazeface.tfl
