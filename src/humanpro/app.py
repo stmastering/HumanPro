@@ -843,8 +843,32 @@ class HumanProWindow(QMainWindow):
         filenames, _ = QFileDialog.getOpenFileNames(
             self, "Открыть фото", "", RASTER_FILTER
         )
-        if filenames:
-            self._add_batch_paths([Path(filename) for filename in filenames])
+        if not filenames:
+            return
+        new_paths: list[Path] = []
+        for filename in filenames:
+            path = Path(filename)
+            existing = next(
+                (index for index, queued in enumerate(self.batch_files)
+                 if queued.resolve() == path.resolve()),
+                -1,
+            )
+            if existing >= 0:
+                self.queue.setCurrentRow(existing)
+            else:
+                new_paths.append(path)
+        if new_paths:
+            self._add_batch_paths(new_paths)
+
+    def keyPressEvent(self, event: object) -> None:
+        if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right) and self.queue.count():
+            row = self.queue.currentRow()
+            row = 0 if row < 0 else row
+            delta = -1 if event.key() == Qt.Key.Key_Left else 1
+            self.queue.setCurrentRow(max(0, min(self.queue.count() - 1, row + delta)))
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
