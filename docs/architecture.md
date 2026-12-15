@@ -61,3 +61,13 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 - Optional person segmentation is provided by the user's ML Kit selfie-segmentation TFLite file through LiteRT's Python Interpreter. Its model card specifies RGB float input normalized to [0,1] and two output channels (background/person); the adapter applies softmax and selects the person channel. The person mask is intersected with the face mask. Model import extracts only the known filename from the selected ZIP and checks the TFLite magic header. The official ML Kit model card states Apache 2.0 licensing.
 - Mouse wheel scales the preview from 10% to 800%; holding Space while dragging with the left mouse button pans the image.
 - The model weights are user-imported at runtime and are not committed or included in the distributable installer. The archive's remaining models are still inspect-only pending independent tensor-contract, accuracy and license validation.
+
+
+## Responsive preview pipeline
+
+- The selected photo is decoded into a bounded preview proxy (maximum edge 1280 px) and shown immediately.
+- Face detection, mask construction, and one maximum-strength bilateral preview are computed by a dedicated QThread worker. Older preview jobs are cancelled when a newer image is selected; generation IDs prevent stale results from replacing the current photo.
+- The strength slider uses a 25 ms single-shot timer and blends the cached original/smoothed preview through the cached soft mask. It does not rerun face detection or bilateral filtering while the slider moves.
+- The same masked blend function is used for preview, batch, and full-resolution export so the strength setting remains consistent.
+- The image viewport caches its scaled QPixmap. Mouse panning only changes the draw offset and blits the cached bitmap; wheel zoom and viewport resize regenerate the scaled bitmap.
+- Selecting an item in the batch queue loads that photo into the editor; adding a new batch selection automatically opens its first newly added photo.
