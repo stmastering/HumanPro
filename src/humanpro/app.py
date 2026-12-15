@@ -181,8 +181,6 @@ class ZoomableImageLabel(QLabel):
                     self.frame_drag = "left"
                 elif top <= point.y() <= bottom and abs(point.x() - right) <= 16:
                     self.frame_drag = "right"
-                elif left <= point.x() <= right and top <= point.y() <= bottom:
-                    self.frame_drag = "move"
                 if self.frame_drag:
                     self.frame_initial = [self.body_frame[0], self.body_frame[2]]
                     self.last_mouse = QPointF(point)
@@ -207,9 +205,6 @@ class ZoomableImageLabel(QLabel):
                 left = float(np.clip(left + delta, 0.03, right - 0.08))
             elif self.frame_drag == "right":
                 right = float(np.clip(right + delta, left + 0.08, 0.97))
-            else:
-                delta = float(np.clip(delta, -left + 0.03, 0.97 - right))
-                left, right = left + delta, right + delta
             self.body_frame[0], self.body_frame[2] = left, right
             self.update()
             event.accept()
