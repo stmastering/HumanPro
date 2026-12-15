@@ -64,6 +64,7 @@ class ZoomableImageLabel(QLabel):
         self.setMinimumSize(640, 480)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
+        self.setScaledContents(False)
         self.setStyleSheet(
             "QLabel { background: #171717; color: #888888; border: 1px solid #414141; }"
         )
@@ -75,21 +76,34 @@ class ZoomableImageLabel(QLabel):
         self.scaled_pixmap: QPixmap | None = None
 
     def set_image(self, pixmap: QPixmap) -> None:
-        self.source_pixmap = pixmap
-        self._refresh_scaled_pixmap()
-
-    def _refresh_scaled_pixmap(self) -> None:
-        if self.source_pixmap is None or self.width() <= 0 or self.height() <= 0:
+        if pixmap.isNull():
+            self.source_pixmap = None
             self.scaled_pixmap = None
             self.update()
             return
-        fit = min(self.width() / self.source_pixmap.width(),
-                  self.height() / self.source_pixmap.height())
-        target = (self.source_pixmap.size() * (fit * self.zoom)).toSize()
-        target.setWidth(max(1, target.width()))
-        target.setHeight(max(1, target.height()))
-        self.scaled_pixmap = self.source_pixmap.scaled(
-            target, Qt.AspectRatioMode.IgnoreAspectRatio,
+        self.source_pixmap = pixmap
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self._refresh_scaled_pixmap()
+        # Let the layout settle before the first scale on initial window display.
+        QTimer.singleShot(0, self._refresh_scaled_pixmap)
+
+    def resizeEvent(self, event: object) -> None:
+        super().resizeEvent(event)
+        self._refresh_scaled_pixmap()
+
+    def _refresh_scaled_pixmap(self) -> None:
+        source = self.source_pixmap
+        if source is None or source.isNull() or self.width() <= 0 or self.height() <= 0:
+            self.scaled_pixmap = None
+            self.update()
+            return
+        fit = min(self.width() / source.width(), self.height() / source.height())
+        scale = max(0.01, fit * self.zoom)
+        target = source.size()
+        target.setWidth(max(1, round(source.width() * scale)))
+        target.setHeight(max(1, round(source.height() * scale)))
+        self.scaled_pixmap = source.scaled(
+            target, Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
         self.update()
@@ -99,7 +113,7 @@ class ZoomableImageLabel(QLabel):
             super().paintEvent(event)
             return
         painter = QPainter(self)
-        painter.fillRect(self.rect(), Qt.GlobalColor.black)
+        painter.fillRect(self.rect(), self.palette().window())
         pixmap = self.scaled_pixmap
         x = round((self.width() - pixmap.width()) / 2.0 + self.offset.x())
         y = round((self.height() - pixmap.height()) / 2.0 + self.offset.y())
@@ -153,6 +167,11 @@ class ZoomableImageLabel(QLabel):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def leaveEvent(self, event: object) -> None:
+        if not self.dragging:
+            self.unsetCursor()
+        super().leaveEvent(event)
 
 class PreviewWorker(QThread):
     completed = Signal(int, object, object)
