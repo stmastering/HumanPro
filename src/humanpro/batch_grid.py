@@ -29,7 +29,7 @@ class ThumbnailTile(QWidget):
         super().__init__()
         self.filename = filename
         self.tile_size = thumbnail_tile_size(width, height)
-        self.preview = QLabel("Загрузка…")
+        self.preview = QLabel("Загрузка…", self)
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setGeometry(5, 5, 140, 102)
         self.preview.setStyleSheet(
