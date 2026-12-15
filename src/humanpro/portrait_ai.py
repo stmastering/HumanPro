@@ -189,14 +189,7 @@ class FaceMasker:
         mask = np.zeros((height, width), dtype=np.float32)
         for landmarks in result.face_landmarks:
             # Convert reduced-preview landmarks back to original coordinates.
-            if scale < 1.0:
-                class _Point:
-                    def __init__(self, point):
-                        self.x, self.y = point.x / scale, point.y / scale
-                full_landmarks = [_Point(point) for point in landmarks]
-            else:
-                full_landmarks = landmarks
-            crop, (x0, y0, x1, y1) = self._face_crop(bgr, full_landmarks)
+            crop, (x0, y0, x1, y1) = self._face_crop(bgr, landmarks)
             labels = self.parser.predict_labels(crop)
             skin = np.isin(labels, BiSeNetFaceParser.SKIN_CLASSES).astype(np.float32)
             # Outer ear skin is retained gently; earrings and inner facial details
