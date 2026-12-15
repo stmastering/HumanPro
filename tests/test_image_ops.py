@@ -62,3 +62,33 @@ def test_mask_shape_is_validated():
     image = np.zeros((32, 32, 3), dtype=np.uint8)
     with pytest.raises(ValueError):
         soften_image(image, 40, mask=np.zeros((16, 16), dtype=np.uint8))
+
+
+def test_blend_masked_preview_leaves_background_unchanged():
+    import numpy as np
+
+    from humanpro.image_ops import blend_masked_preview
+
+    original = np.full((8, 8, 3), 20, dtype=np.uint8)
+    smoothed = np.full((8, 8, 3), 220, dtype=np.uint8)
+    mask = np.zeros((8, 8), dtype=np.uint8)
+    mask[:, :4] = 255
+
+    result = blend_masked_preview(original, smoothed, mask, 100)
+
+    assert np.all(result[:, 4:] == original[:, 4:])
+    assert np.all(result[:, :4] > original[:, :4])
+
+
+def test_blend_masked_preview_strength_zero_is_identity():
+    import numpy as np
+
+    from humanpro.image_ops import blend_masked_preview
+
+    original = np.arange(8 * 8 * 3, dtype=np.uint8).reshape(8, 8, 3)
+    smoothed = np.flip(original, axis=1).copy()
+    mask = np.full((8, 8), 255, dtype=np.uint8)
+
+    result = blend_masked_preview(original, smoothed, mask, 0)
+
+    assert np.array_equal(result, original)
