@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from humanpro.portrait_ai import (
+    BiSeNetFaceParser,
     FaceMasker,
     build_portrait_mask,
     exclude_lip_contours,
@@ -11,20 +12,17 @@ from humanpro.portrait_ai import (
 )
 
 
-def test_person_mask_is_intersected_with_face_region():
+def test_parsed_skin_mask_is_not_clipped_by_person_or_face_oval():
     class FakeFaceMasker:
         def mask(self, image):
             return np.full(image.shape[:2], 255, dtype=np.uint8)
 
-    class FakeSegmenter:
-        def predict(self, image):
-            return np.full(image.shape[:2], 0.5, dtype=np.float32)
-
     image = np.zeros((24, 32, 3), dtype=np.uint8)
-    result = build_portrait_mask(image, FakeFaceMasker(), FakeSegmenter())
+    result = build_portrait_mask(image, FakeFaceMasker())
     assert result.shape == image.shape[:2]
     assert result.dtype == np.uint8
-    assert np.all((result > 0) & (result < 255))
+    assert np.all(result == 255)
+    assert result[0, 0] == 255  # forehead/upper skin is no longer clipped by an oval
 
 
 def test_two_class_logits_return_person_probability():
@@ -90,3 +88,33 @@ def test_lip_contour_exclusion_preserves_a_clean_safety_margin():
     assert result[60, 80] == 0
     assert result[60, 58] == 0
     assert result[20, 20] == 255
+
+
+def test_bisenet_parser_uses_skin_nose_and_neck_classes():
+    class Input:
+        name = "input"
+        shape = [1, 3, 512, 512]
+
+    class Output:
+        name = "output"
+
+    class FakeSession:
+        def get_inputs(self):
+            return [Input()]
+
+        def get_outputs(self):
+            return [Output()]
+
+        def run(self, names, feeds):
+            tensor = np.zeros((1, 19, 512, 512), dtype=np.float32)
+            tensor[0, 1, :, :] = 1.0
+            tensor[0, 10, 100:150, 100:150] = 2.0
+            tensor[0, 14, 350:500, :] = 2.0
+            tensor[0, 4, 200:240, 200:260] = 3.0
+            return [tensor]
+
+    parser = BiSeNetFaceParser(Path("fake.onnx"), session=FakeSession())
+    labels = parser.predict_labels(np.zeros((256, 384, 3), dtype=np.uint8))
+    assert labels.shape == (256, 384)
+    assert labels.dtype == np.uint8
+    assert set(np.unique(labels)) == {1, 4, 10, 14}
