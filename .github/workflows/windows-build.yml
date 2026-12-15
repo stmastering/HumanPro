@@ -32,7 +32,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-all cv2 --collect-all PySide6 --collect-all mediapipe --collect-all ai_edge_litert src/humanpro/__main__.py
+          pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-all cv2 --collect-all PySide6 --collect-submodules mediapipe --collect-binaries mediapipe --collect-all ai_edge_litert src/humanpro/__main__.py
           $modelFiles = Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Extension -in @(".tflite", ".tfl", ".task") }
           if ($modelFiles) { throw "Model weights must not be bundled: $($modelFiles.FullName -join ', ')" }
           New-Item -ItemType Directory -Force dist/HumanPro/LICENSES | Out-Null
