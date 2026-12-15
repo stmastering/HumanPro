@@ -199,15 +199,41 @@ class PreviewWorker(QThread):
                 masker.close()
 
 class ModelDownloadWorker(QThread):
+    """Verify model files and execute a real inference pass for each runtime."""
+
     finished_ok = Signal(str)
     failed = Signal(str)
 
     def run(self) -> None:
+        masker = None
         try:
             models = ensure_required_models()
-            self.finished_ok.emit(f"AI-модели встроены и проверены • {len(models)} файла • LiteRT")
-        except (OSError, ValueError, RuntimeError) as exc:
+            masker = FaceMasker(models["face_landmarker"])
+            segmenter = LiteRTPersonSegmenter(models["selfie_segmentation"])
+
+            # A deterministic probe exercises the native runtimes without
+            # requiring a user photo or writing anything to disk.
+            probe = np.zeros((128, 128, 3), dtype=np.uint8)
+            face_mask = masker.mask(probe)
+            person_mask = segmenter.predict(probe)
+            if face_mask.shape != probe.shape[:2] or face_mask.dtype != np.uint8:
+                raise RuntimeError("Face Landmarker inference returned an invalid mask")
+            if (
+                person_mask.shape != probe.shape[:2]
+                or not np.isfinite(person_mask).all()
+                or float(person_mask.min()) < 0.0
+                or float(person_mask.max()) > 1.0
+            ):
+                raise RuntimeError("LiteRT inference returned an invalid person mask")
+
+            self.finished_ok.emit(
+                "AI runtime OK • Face Landmarker + LiteRT: реальный inference пройден"
+            )
+        except (OSError, ValueError, RuntimeError, cv2.error) as exc:
             self.failed.emit(str(exc))
+        finally:
+            if masker is not None:
+                masker.close()
 
 
 class BatchWorker(QThread):
@@ -326,7 +352,7 @@ class HumanProWindow(QMainWindow):
         self.open_button.clicked.connect(self.open_image)
         self.add_button = QPushButton("Добавить фото")
         self.add_button.clicked.connect(self.add_batch_files)
-        self.model_button = QPushButton("Проверить AI-модели")
+        self.model_button = QPushButton("Диагностика AI")
         self.model_button.clicked.connect(self.install_model)
         self.mask_button = QPushButton("Маска")
         self.mask_button.clicked.connect(self.toggle_mask)
