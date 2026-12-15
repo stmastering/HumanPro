@@ -31,8 +31,6 @@ def test_two_class_logits_return_person_probability():
 
 
 def test_face_landmarker_runtime_detects_no_face_in_blank_frame():
-    from humanpro.portrait_ai import FaceMasker
-
     model = Path("build_models/face_landmarker.task")
     if not model.is_file():
         pytest.skip("CI runtime model not staged")
