@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from humanpro.portrait_ai import FaceMasker, build_portrait_mask, person_probability
+from humanpro.portrait_ai import (FaceMasker, build_portrait_mask, exclude_lip_contours, person_probability)
 
 
 def test_person_mask_is_intersected_with_face_region():
@@ -69,3 +69,18 @@ def test_face_mask_lip_guard_clears_feathered_upper_lip_region():
     guard = cv2.dilate(guard, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
     mask[guard > 0] = 0
     assert not np.any(mask[guard > 0])
+
+
+
+def test_lip_contour_exclusion_preserves_a_clean_safety_margin():
+    face = np.full((120, 160), 255, dtype=np.uint8)
+    lips = np.array(
+        [[58, 60], [68, 54], [80, 52], [92, 54], [102, 60],
+         [92, 66], [80, 68], [68, 66]],
+        dtype=np.int32,
+    )
+    result = exclude_lip_contours(face, [lips], guard_width=11)
+    assert result.shape == face.shape
+    assert result.dtype == np.uint8
+    assert not np.any(result[52:69, 58:103] == 255)
+    assert result[20, 20] == 255
