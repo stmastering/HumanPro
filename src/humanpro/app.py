@@ -448,10 +448,11 @@ class HumanProWindow(QMainWindow):
         self.preview = ZoomableImageLabel()
         self.preview.body_frame_changed.connect(self._set_body_frame)
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
-        self.queue_count = QLabel("Очередь пакетной обработки • 0 фото")
+        self.queue_count = QLabel("ПЛЁНКА  /  0 ФОТО")
+        self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;letter-spacing:1px;padding:3px 4px;")
         self.queue = BatchGrid()
-        self.queue.setMinimumHeight(140)
-        self.queue.setMaximumHeight(150)
+        self.queue.setMinimumHeight(148)
+        self.queue.setMaximumHeight(154)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
         self.body_toggle = QCheckBox("Режим Reshape тела")
@@ -619,7 +620,7 @@ class HumanProWindow(QMainWindow):
             tile.remove_requested.connect(self._remove_batch_photo)
             self.queue.setItemWidget(item, tile)
 
-        self.queue_count.setText(f"Очередь пакетной обработки • {len(self.batch_files)} фото")
+        self.queue_count.setText(f"ПЛЁНКА  /  {len(self.batch_files)} ФОТО")
         self._update_run_state()
         if added:
             self.queue.setCurrentRow(first_new_row)
@@ -649,7 +650,7 @@ class HumanProWindow(QMainWindow):
         else:
             self.queue.setCurrentRow(-1)
         self._sync_batch_order()
-        self.status.setText(f"Плёнка фотографий • {len(self.batch_files)} фото")
+        self.status.setText(f"ПЛЁНКА  /  {len(self.batch_files)} ФОТО")
 
     def _thumbnail_ready(self, filename: str, image: QImage, width: int, height: int) -> None:
         for index in range(self.queue.count()):
@@ -673,7 +674,7 @@ class HumanProWindow(QMainWindow):
             Path(self.queue.item(index).data(Qt.ItemDataRole.UserRole))
             for index in range(self.queue.count())
         ]
-        self.queue_count.setText(f"Очередь пакетной обработки • {len(self.batch_files)} фото")
+        self.queue_count.setText(f"ПЛЁНКА  /  {len(self.batch_files)} ФОТО")
         self._update_run_state()
 
     def dragEnterEvent(self, event: object) -> None:
