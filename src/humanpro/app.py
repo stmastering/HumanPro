@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -970,7 +971,44 @@ class HumanProWindow(QMainWindow):
         event.accept()
 
 
+def _face_runtime_self_test() -> int:
+    """Load the bundled face model and run a synthetic, photo-free inference probe."""
+    report = Path(
+        os.environ.get(
+            "HUMANPRO_SELF_TEST_REPORT",
+            str(Path.cwd() / "humanpro-face-runtime-selftest.txt"),
+        )
+    )
+    masker = None
+    try:
+        model_path = download_asset("face_landmarker")
+        masker = FaceMasker(model_path)
+        probe = np.zeros((96, 96, 3), dtype=np.uint8)
+        mask = masker.mask(probe)
+        if mask.shape != probe.shape[:2] or mask.dtype != np.uint8:
+            raise RuntimeError(
+                f"Unexpected face-mask output: shape={mask.shape}, dtype={mask.dtype}"
+            )
+        report.write_text(
+            f"OK\\nmodel={model_path}\\nprobe={mask.shape[1]}x{mask.shape[0]}",
+            encoding="utf-8",
+        )
+        return 0
+    except Exception as exc:
+        report.write_text(
+            f"FAILED\\n{type(exc).__name__}: {exc}",
+            encoding="utf-8",
+        )
+        return 21
+    finally:
+        if masker is not None:
+            masker.close()
+
+
 def main() -> int:
+    if "--self-test-face-runtime" in sys.argv[1:]:
+        return _face_runtime_self_test()
+
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
     window = HumanProWindow()
