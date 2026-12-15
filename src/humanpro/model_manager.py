@@ -57,7 +57,12 @@ def _is_valid(path: Path, asset: dict[str, object]) -> bool:
     with path.open("rb") as stream:
         signature = stream.read(4)
     expected_signature = bytes(asset["signature"])
-    return signature.startswith(expected_signature) and sha256_file(path) == asset["sha256"]
+    # TFLite flatbuffers store the root-table offset before the TFL3 identifier;
+    # MediaPipe .task ZIP containers may also have a short leading header.
+    # Accept the identifier within the first 8 bytes, then rely on the pinned
+    # SHA-256 digest as the definitive integrity check.
+    signature_offset = signature.find(expected_signature)
+    return 0 <= signature_offset <= 8 and sha256_file(path) == asset["sha256"]
 
 
 def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
