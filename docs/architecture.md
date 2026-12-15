@@ -69,3 +69,23 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 - The same masked blend function is used for preview, batch, and full-resolution export so the strength setting remains consistent.
 - The image viewport caches its scaled QPixmap. Mouse panning only changes the draw offset and blits the cached bitmap; wheel zoom and viewport resize regenerate the scaled bitmap.
 - Selecting an item in the batch queue loads that photo into the editor; adding a new batch selection automatically opens its first newly added photo.
+
+
+## Research analysis and recipes
+
+- `humanpro.research.analysis` loads an EXIF-oriented RGB proxy and computes a streaming SHA-256 for the original file.
+- MediaPipe Face Landmarker returns up to 20 faces with normalized 478-point landmarks, a normalized face box, approximate yaw/pitch/roll and an exploratory ITA estimate from cheek patches.
+- `humanpro.research.masks` builds separate face, skin, lip, eye, brow, nose, iris and sclera masks from landmark polygons. These geometric masks are a research baseline and require validation against annotated portraits.
+- Analysis is cached as JSON and compressed NPZ. Cache identity includes image SHA-256, analyzer version, model SHA-256, face count and proxy size. A JSON-only cache hit is rejected when masks were requested but the NPZ is absent.
+- Versioned JSON recipes define parameter ranges and operation order for natural/glam/studio presets. The schema is a parameter container; the UI renderer for every operation is not yet implemented.
+- Each analysis output can include a provenance sidecar with app/analyzer version, Git commit, Python/platform, dependency versions and active model hashes.
+- CLI entry point: `humanpro-research`. Commands: `models`, `analyze`, `recipe init`, `recipe validate`, `info`.
+
+## Windows package size strategy
+
+- Use PySide6 Essentials, not the full PySide6 meta-package; Qt WebEngine and PDF add-ons are not needed by this editor.
+- Use headless OpenCV; Qt renders the application UI.
+- Avoid collecting every module/data file from OpenCV and MediaPipe. Collect runtime binaries and MediaPipe Tasks modules only.
+- Exclude unused Matplotlib and tkinter from the frozen executable.
+- Bundle only the two active, pinned MediaPipe runtime models. Duplicate/unused BlazeFace, FSSD and contour models are omitted. Research-only restoration/parser weights are not silently included without exact source, checkpoint hash and license verification.
+- ZIP compression is applied after PyInstaller onedir packaging. A future installer can use LZMA/solid compression, but extraction time and antivirus false positives should be measured before changing format.
