@@ -448,8 +448,8 @@ class HumanProWindow(QMainWindow):
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
         self.queue_label = QLabel("Плёнка фотографий")
         self.queue = BatchGrid()
-        self.queue.setMinimumHeight(176)
-        self.queue.setMaximumHeight(220)
+        self.queue.setMinimumHeight(150)
+        self.queue.setMaximumHeight(150)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
         self.body_toggle = QCheckBox("Режим Reshape тела")
@@ -618,9 +618,10 @@ class HumanProWindow(QMainWindow):
             item.setData(Qt.ItemDataRole.UserRole, str(path))
             item.setSizeHint(tile.sizeHint())
             self.queue.addItem(item)
+            tile.remove_requested.connect(self._remove_batch_photo)
             self.queue.setItemWidget(item, tile)
 
-        self.queue_label.setText(f"Очередь пакетной обработки • {len(self.batch_files)} фото")
+        self.queue_label.setText(f"Плёнка фотографий • {len(self.batch_files)} фото")
         self._update_run_state()
         if added:
             self.queue.setCurrentRow(first_new_row)
@@ -629,6 +630,28 @@ class HumanProWindow(QMainWindow):
             worker.finished.connect(self._cleanup_thumbnail_workers)
             self.thumbnail_workers.append(worker)
             worker.start()
+
+    def _remove_batch_photo(self, filename: str) -> None:
+        target = Path(filename).resolve()
+        row = next(
+            (index for index, path in enumerate(self.batch_files)
+             if path.resolve() == target),
+            -1,
+        )
+        if row < 0:
+            return
+        item = self.queue.takeItem(row)
+        tile = self.queue.itemWidget(item)
+        if tile is not None:
+            tile.deleteLater()
+        del item
+        self.batch_files.pop(row)
+        if self.queue.count():
+            self.queue.setCurrentRow(min(row, self.queue.count() - 1))
+        else:
+            self.queue.setCurrentRow(-1)
+        self._sync_batch_order()
+        self.status.setText(f"Плёнка фотографий • {len(self.batch_files)} фото")
 
     def _thumbnail_ready(self, filename: str, image: QImage, width: int, height: int) -> None:
         for index in range(self.queue.count()):
