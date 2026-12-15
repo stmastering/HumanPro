@@ -1,23 +1,61 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import cv2
 import numpy as np
 
 
-def soften_image(image: np.ndarray, strength: int) -> np.ndarray:
-    """Apply a restrained edge-preserving smoothing blend.
-
-    This is a classical baseline, not a learned skin segmentation or retouch model.
-    """
+def soften_image(
+    image: np.ndarray,
+    strength: int,
+    *,
+    tile_size: int = 1024,
+    progress: Callable[[int, int], None] | None = None,
+) -> np.ndarray:
+    """Apply edge-preserving smoothing in bounded-memory tiles."""
     if image is None or image.size == 0:
         raise ValueError("image must be a non-empty array")
     if image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3:
         raise ValueError("image must be an uint8 BGR image")
+    if tile_size < 64:
+        raise ValueError("tile_size must be at least 64")
+
     amount = int(np.clip(strength, 0, 100))
     if amount == 0:
-        return image.copy()
+        result = image.copy()
+        if progress:
+            progress(1, 1)
+        return result
 
-    smooth = cv2.bilateralFilter(image, d=0, sigmaColor=30 + amount, sigmaSpace=5 + amount // 5)
+    sigma_color = 30 + amount
+    sigma_space = 5 + amount // 5
+    halo = max(1, int(np.ceil(2 * sigma_space)))
+    height, width = image.shape[:2]
+    columns = (width + tile_size - 1) // tile_size
+    rows = (height + tile_size - 1) // tile_size
+    total = rows * columns
+    result = np.empty_like(image)
     alpha = amount / 100.0 * 0.65
-    result = cv2.addWeighted(image, 1.0 - alpha, smooth, alpha, 0)
+
+    completed = 0
+    for y0 in range(0, height, tile_size):
+        y1 = min(y0 + tile_size, height)
+        sy0, sy1 = max(0, y0 - halo), min(height, y1 + halo)
+        for x0 in range(0, width, tile_size):
+            x1 = min(x0 + tile_size, width)
+            sx0, sx1 = max(0, x0 - halo), min(width, x1 + halo)
+            source_tile = image[sy0:sy1, sx0:sx1]
+            smooth = cv2.bilateralFilter(
+                source_tile, d=0, sigmaColor=sigma_color, sigmaSpace=sigma_space
+            )
+            core = smooth[y0 - sy0:y1 - sy0, x0 - sx0:x1 - sx0]
+            original_core = image[y0:y1, x0:x1]
+            result[y0:y1, x0:x1] = cv2.addWeighted(
+                original_core, 1.0 - alpha, core, alpha, 0
+            )
+            completed += 1
+            if progress:
+                progress(completed, total)
+
     return np.ascontiguousarray(result)
