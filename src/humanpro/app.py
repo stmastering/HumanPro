@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from humanpro.batch_grid import BatchGrid, ThumbnailTile, ThumbnailWorker
 from humanpro.body_warp import apply_body_warp
-from humanpro.image_ops import blend_masked_preview, soften_image
+from humanpro.image_ops import blend_masked_preview, overlay_mask_film, soften_image
 from humanpro.model_manager import download_asset
 from humanpro.portrait_ai import (
     FaceMasker,
@@ -484,7 +484,7 @@ class HumanProWindow(QMainWindow):
         self.open_button.clicked.connect(self.open_image)
         self.add_button = QPushButton("Добавить фото")
         self.add_button.clicked.connect(self.add_batch_files)
-        self.mask_button = QPushButton("Маска")
+        self.mask_button = QPushButton("Плёнка маски")
         self.mask_button.clicked.connect(self.toggle_mask)
         self.mask_button.setEnabled(False)
         self.compare_button = QPushButton("До / После")
@@ -836,7 +836,7 @@ class HumanProWindow(QMainWindow):
                 lock_background=self.lock_background.isChecked(),
             )
         if self.show_mask:
-            self._show(cv2.cvtColor(self.preview_mask, cv2.COLOR_GRAY2BGR))
+            self._show(overlay_mask_film(self.preview_original, self.preview_mask))
         else:
             self._show(self.preview_original if self.show_original else self.preview_result)
         if not np.any(self.preview_mask):
