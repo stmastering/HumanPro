@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import cv2
 import numpy as np
+from pathlib import Path
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
