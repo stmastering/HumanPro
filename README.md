@@ -9,6 +9,11 @@ HumanPro is an independent local-first Windows portrait editor and research proj
 - Research analysis: multi-face landmarks, approximate pose, cheek-patch ITA estimate, geometric region masks, cached JSON/NPZ analysis and provenance sidecar.
 - Versioned JSON recipes with Natural, Glam and Studio parameter presets.
 - Local image processing; no photo upload.
+- Body Reshape tools: brush-based Push, Slim, Size, Width, Tall, Enlarge and local Recovery.
+- Person segmentation is separate from the face-retouch mask; Lock Background composites the warped subject over the untouched original background.
+- Body edits are stored as ordered normalized-coordinate operations, support local undo/reset, and are applied again at full source resolution on export.
+
+The Body Reshape engine is a classical OpenCV remap/deformation-field implementation, not a neural body parser. Brush placement is manual; segmentation only supplies the subject silhouette. Strong deformations can still expose edge artifacts and do not synthesize missing background content. LaMa inpainting is not yet integrated.
 
 The active retouch effect is masked OpenCV bilateral smoothing. The recipe schema is a non-destructive parameter format and is not yet a full renderer for all listed operations. The analysis/recipe CLI is a research tool; it does not claim that every operation is already wired to the GUI.
 
