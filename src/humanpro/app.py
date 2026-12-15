@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import sys
-import zipfile
 from pathlib import Path
 
 import cv2
@@ -28,12 +27,11 @@ from humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
     build_portrait_mask,
-    import_model_archive,
 )
+from humanpro.model_manager import asset_path, ensure_required_models
 
 PREVIEW_MAX_EDGE = 1024
 RASTER_FILTER = "Photos (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"
-MODEL_FILTER = "Model archive (*.zip)"
 
 
 def model_directory() -> Path:
@@ -190,14 +188,11 @@ class PreviewWorker(QThread):
     def run(self) -> None:
         masker = None
         try:
-            masker = FaceMasker()
+            models = ensure_required_models()
+            masker = FaceMasker(models["face_landmarker"])
             if self._cancel_requested:
                 return
-            segmenter = (
-                LiteRTPersonSegmenter(self.model_path)
-                if self.model_path is not None and self.model_path.is_file()
-                else None
-            )
+            segmenter = LiteRTPersonSegmenter(models["selfie_segmentation"])
             mask = prepare_mask(self.image, masker, segmenter)
             if self._cancel_requested:
                 return
@@ -208,6 +203,18 @@ class PreviewWorker(QThread):
         finally:
             if masker is not None:
                 masker.close()
+
+class ModelDownloadWorker(QThread):
+    finished_ok = Signal(str)
+    failed = Signal(str)
+
+    def run(self) -> None:
+        try:
+            models = ensure_required_models()
+            self.finished_ok.emit(f"AI-модели загружены и проверены • {len(models)} файла • LiteRT")
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.failed.emit(str(exc))
+
 
 class BatchWorker(QThread):
     progress = Signal(int, int, str)
@@ -230,9 +237,9 @@ class BatchWorker(QThread):
         masker = None
         segmenter = None
         try:
-            masker = FaceMasker()
-            if self.model_path and self.model_path.is_file():
-                segmenter = LiteRTPersonSegmenter(self.model_path)
+            models = ensure_required_models()
+            masker = FaceMasker(models["face_landmarker"])
+            segmenter = LiteRTPersonSegmenter(models["selfie_segmentation"])
         except (RuntimeError, OSError, ValueError, cv2.error):
             failed += len(self.files)
             self.finished_ok.emit(0, failed, "failed: AI runtime unavailable")
@@ -286,9 +293,8 @@ class HumanProWindow(QMainWindow):
         self.preview_generation = 0
         self.face_masker: FaceMasker | None = None
         self.segmenter: LiteRTPersonSegmenter | None = None
-        self.model_path = model_directory() / (
-            "selfiesegmentation_mlkit-256x256-2021_01_19-v1215.f16.tflite"
-        )
+        self.model_path = asset_path("selfie_segmentation")
+        self.model_worker: ModelDownloadWorker | None = None
 
         self.setStyleSheet("""
             QMainWindow, QWidget { background: #252525; color: #e6e6e6; }
@@ -329,7 +335,7 @@ class HumanProWindow(QMainWindow):
         self.open_button.clicked.connect(self.open_image)
         self.add_button = QPushButton("Добавить фото")
         self.add_button.clicked.connect(self.add_batch_files)
-        self.model_button = QPushButton("Подключить AI-модель")
+        self.model_button = QPushButton("Загрузить AI-модели")
         self.model_button.clicked.connect(self.install_model)
         self.mask_button = QPushButton("Маска")
         self.mask_button.clicked.connect(self.toggle_mask)
@@ -377,34 +383,31 @@ class HumanProWindow(QMainWindow):
         root = QWidget()
         root.setLayout(layout)
         self.setCentralWidget(root)
-        if self.model_path.is_file():
-            self._load_segmenter()
 
     def _ensure_ai(self) -> None:
         if self.face_masker is None:
             self.face_masker = FaceMasker()
 
-    def _load_segmenter(self) -> None:
-        try:
-            self.segmenter = LiteRTPersonSegmenter(self.model_path)
-            self.status.setText("AI-сегментация подключена • LiteRT • тест пройден")
-        except (RuntimeError, OSError, ValueError, cv2.error) as exc:
-            self.segmenter = None
-            self.status.setText(f"Модель сегментации не загружена: {exc}")
-
     def install_model(self) -> None:
-        filename, _ = QFileDialog.getOpenFileName(
-            self, "Выберите архив с моделями", "", MODEL_FILTER
-        )
-        if not filename:
+        if self.model_worker is not None and self.model_worker.isRunning():
             return
-        try:
-            self.model_path = import_model_archive(Path(filename), model_directory())
-            self._load_segmenter()
-            if self.original is not None and self.image_path is not None:
-                self._load_image_array(self.image_path, self.original)
-        except (OSError, ValueError, zipfile.BadZipFile) as exc:
-            QMessageBox.warning(self, "HumanPro", f"Не удалось подключить модель: {exc}")
+        self.model_button.setEnabled(False)
+        self.status.setText("Загрузка и проверка AI-моделей…")
+        self.model_worker = ModelDownloadWorker()
+        self.model_worker.finished_ok.connect(self._models_ready)
+        self.model_worker.failed.connect(self._models_failed)
+        self.model_worker.start()
+
+    def _models_ready(self, message: str) -> None:
+        self.model_button.setEnabled(True)
+        self.status.setText(message)
+        if self.original is not None and self.image_path is not None:
+            self._load_image_array(self.image_path, self.original)
+
+    def _models_failed(self, message: str) -> None:
+        self.model_button.setEnabled(True)
+        self.status.setText(f"Не удалось загрузить AI-модели: {message}")
+        QMessageBox.warning(self, "HumanPro", message)
 
     def add_batch_files(self) -> None:
         filenames, _ = QFileDialog.getOpenFileNames(
@@ -639,6 +642,8 @@ class HumanProWindow(QMainWindow):
         for preview_worker in self.preview_workers:
             if preview_worker.isRunning():
                 preview_worker.wait()
+        if self.model_worker is not None and self.model_worker.isRunning():
+            self.model_worker.wait()
         if self.face_masker is not None:
             self.face_masker.close()
         event.accept()
