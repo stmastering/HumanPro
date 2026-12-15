@@ -5,8 +5,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QImage, QPainter, QPixmap
+from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -62,9 +62,9 @@ def prepare_mask(image: np.ndarray, masker: FaceMasker,
 
 
 class ZoomableImageLabel(QLabel):
-    """Image viewport with wheel zoom, pan and optional body brush gestures."""
+    """Photo viewport with a fixed-height, width-adjustable reshape frame."""
 
-    body_stroke = Signal(float, float, float, float)
+    body_frame_changed = Signal(float, float)
 
     def __init__(self) -> None:
         super().__init__("Добавьте фотографию")
@@ -73,9 +73,7 @@ class ZoomableImageLabel(QLabel):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self.setScaledContents(False)
-        self.setStyleSheet(
-            "QLabel { background: #171717; color: #888888; border: 1px solid #414141; }"
-        )
+        self.setStyleSheet("QLabel { background: #171717; color: #888888; border: 1px solid #414141; }")
         self.source_pixmap: QPixmap | None = None
         self.zoom = 1.0
         self.offset = QPointF(0.0, 0.0)
@@ -83,7 +81,9 @@ class ZoomableImageLabel(QLabel):
         self.last_mouse = QPointF()
         self.scaled_pixmap: QPixmap | None = None
         self.body_edit_enabled = False
-        self.body_start: QPointF | None = None
+        self.body_frame = [0.30, 0.12, 0.70, 0.92]
+        self.frame_drag: str | None = None
+        self.frame_initial = [0.30, 0.70]
 
     def set_image(self, pixmap: QPixmap) -> None:
         if pixmap.isNull():
@@ -92,10 +92,17 @@ class ZoomableImageLabel(QLabel):
             self.update()
             return
         self.source_pixmap = pixmap
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setCursor(Qt.CursorShape.CrossCursor if self.body_edit_enabled else Qt.CursorShape.OpenHandCursor)
         self._refresh_scaled_pixmap()
-        # Let the layout settle before the first scale on initial window display.
         QTimer.singleShot(0, self._refresh_scaled_pixmap)
+
+    def _image_rect(self) -> QRectF | None:
+        pixmap = self.scaled_pixmap
+        if pixmap is None or pixmap.isNull():
+            return None
+        left = (self.width() - pixmap.width()) / 2.0 + self.offset.x()
+        top = (self.height() - pixmap.height()) / 2.0 + self.offset.y()
+        return QRectF(left, top, pixmap.width(), pixmap.height())
 
     def resizeEvent(self, event: object) -> None:
         super().resizeEvent(event)
@@ -119,15 +126,30 @@ class ZoomableImageLabel(QLabel):
         self.update()
 
     def paintEvent(self, event: object) -> None:
-        if self.scaled_pixmap is None:
-            super().paintEvent(event)
-            return
         painter = QPainter(self)
         painter.fillRect(self.rect(), self.palette().window())
-        pixmap = self.scaled_pixmap
-        x = round((self.width() - pixmap.width()) / 2.0 + self.offset.x())
-        y = round((self.height() - pixmap.height()) / 2.0 + self.offset.y())
-        painter.drawPixmap(x, y, pixmap)
+        image_rect = self._image_rect()
+        if image_rect is None:
+            super().paintEvent(event)
+            return
+        painter.drawPixmap(image_rect.topLeft(), self.scaled_pixmap)
+        if self.body_edit_enabled:
+            left = image_rect.left() + self.body_frame[0] * image_rect.width()
+            right = image_rect.left() + self.body_frame[2] * image_rect.width()
+            top = image_rect.top() + self.body_frame[1] * image_rect.height()
+            bottom = image_rect.top() + self.body_frame[3] * image_rect.height()
+            pen = QPen(QColor("#e6e6e6"), 2)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(QRectF(left, top, right - left, bottom - top))
+            painter.setPen(QPen(QColor("#111111"), 1))
+            painter.setBrush(QColor("#f2f2f2"))
+            for x in (left, right):
+                painter.drawRoundedRect(QRectF(x - 5, (top + bottom) / 2 - 13, 10, 26), 3, 3)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor("#ffffff"), 1, Qt.PenStyle.DashLine))
+            painter.drawLine(left, top, left, bottom)
+            painter.drawLine(right, top, right, bottom)
 
     def wheelEvent(self, event: object) -> None:
         if self.source_pixmap is None:
@@ -137,12 +159,8 @@ class ZoomableImageLabel(QLabel):
         new_zoom = min(8.0, max(0.1, old_zoom * factor))
         if new_zoom == old_zoom:
             return
-        fit = min(
-            self.width() / self.source_pixmap.width(),
-            self.height() / self.source_pixmap.height(),
-        )
-        old_scale = fit * old_zoom
-        new_scale = fit * new_zoom
+        fit = min(self.width() / self.source_pixmap.width(), self.height() / self.source_pixmap.height())
+        old_scale, new_scale = fit * old_zoom, fit * new_zoom
         center = QPointF(self.width() / 2.0, self.height() / 2.0)
         cursor = QPointF(event.position())
         image_point = (cursor - center - self.offset) / old_scale
@@ -153,10 +171,24 @@ class ZoomableImageLabel(QLabel):
 
     def mousePressEvent(self, event: object) -> None:
         if event.button() == Qt.MouseButton.LeftButton and self.source_pixmap is not None and self.body_edit_enabled:
-            self.body_start = QPointF(event.position())
-            self.setCursor(Qt.CursorShape.CrossCursor)
-            event.accept()
-            return
+            rect = self._image_rect()
+            if rect is not None and rect.contains(event.position()):
+                left = rect.left() + self.body_frame[0] * rect.width()
+                right = rect.left() + self.body_frame[2] * rect.width()
+                top = rect.top() + self.body_frame[1] * rect.height()
+                bottom = rect.top() + self.body_frame[3] * rect.height()
+                point = event.position()
+                if top <= point.y() <= bottom and abs(point.x() - left) <= 16:
+                    self.frame_drag = "left"
+                elif top <= point.y() <= bottom and abs(point.x() - right) <= 16:
+                    self.frame_drag = "right"
+                elif left <= point.x() <= right and top <= point.y() <= bottom:
+                    self.frame_drag = "move"
+                if self.frame_drag:
+                    self.frame_initial = [self.body_frame[0], self.body_frame[2]]
+                    self.last_mouse = QPointF(point)
+                    event.accept()
+                    return
         if event.button() == Qt.MouseButton.LeftButton and self.source_pixmap is not None:
             self.dragging = True
             self.last_mouse = QPointF(event.position())
@@ -166,6 +198,23 @@ class ZoomableImageLabel(QLabel):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: object) -> None:
+        if self.frame_drag:
+            rect = self._image_rect()
+            if rect is None:
+                return
+            delta = (event.position().x() - self.last_mouse.x()) / rect.width()
+            left, right = self.frame_initial
+            if self.frame_drag == "left":
+                left = float(np.clip(left + delta, 0.03, right - 0.08))
+            elif self.frame_drag == "right":
+                right = float(np.clip(right + delta, left + 0.08, 0.97))
+            else:
+                delta = float(np.clip(delta, -left + 0.03, 0.97 - right))
+                left, right = left + delta, right + delta
+            self.body_frame[0], self.body_frame[2] = left, right
+            self.update()
+            event.accept()
+            return
         if self.dragging:
             current = QPointF(event.position())
             self.offset += current - self.last_mouse
@@ -176,32 +225,20 @@ class ZoomableImageLabel(QLabel):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: object) -> None:
-        if event.button() == Qt.MouseButton.LeftButton and self.body_start is not None:
-            start = self.body_start
-            end = QPointF(event.position())
-            self.body_start = None
-            pixmap = self.scaled_pixmap
-            if pixmap is not None and pixmap.width() > 0 and pixmap.height() > 0:
-                left = (self.width() - pixmap.width()) / 2.0 + self.offset.x()
-                top = (self.height() - pixmap.height()) / 2.0 + self.offset.y()
-                self.body_stroke.emit(
-                    float(np.clip((start.x() - left) / pixmap.width(), 0.0, 1.0)),
-                    float(np.clip((start.y() - top) / pixmap.height(), 0.0, 1.0)),
-                    float(np.clip((end.x() - left) / pixmap.width(), 0.0, 1.0)),
-                    float(np.clip((end.y() - top) / pixmap.height(), 0.0, 1.0)),
-                )
-            self.setCursor(Qt.CursorShape.CrossCursor)
+        if event.button() == Qt.MouseButton.LeftButton and self.frame_drag:
+            self.frame_drag = None
+            self.body_frame_changed.emit(self.body_frame[0], self.body_frame[2])
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton and self.dragging:
             self.dragging = False
-            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            self.setCursor(Qt.CursorShape.CrossCursor if self.body_edit_enabled else Qt.CursorShape.OpenHandCursor)
             event.accept()
             return
         super().mouseReleaseEvent(event)
 
     def leaveEvent(self, event: object) -> None:
-        if not self.dragging:
+        if not self.dragging and not self.frame_drag:
             self.unsetCursor()
         super().leaveEvent(event)
 
@@ -375,6 +412,7 @@ class HumanProWindow(QMainWindow):
         """)
 
         self.preview = ZoomableImageLabel()
+        self.preview.body_frame_changed.connect(self._set_body_frame)
         self.preview.body_stroke.connect(self._add_body_stroke)
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
         self.queue_label = QLabel("Очередь пакетной обработки")
@@ -452,12 +490,8 @@ class HumanProWindow(QMainWindow):
         side.addWidget(self.queue_label)
         side.addWidget(self.queue, 1)
         side.addWidget(self.body_toggle)
-        side.addWidget(QLabel("Инструмент деформации"))
-        side.addWidget(self.body_tool)
         side.addWidget(QLabel("Интенсивность"))
         side.addWidget(self.body_strength)
-        side.addWidget(QLabel("Радиус кисти"))
-        side.addWidget(self.body_radius)
         side.addWidget(self.lock_background)
         body_buttons = QHBoxLayout()
         body_buttons.addWidget(self.body_undo_button)
@@ -484,9 +518,11 @@ class HumanProWindow(QMainWindow):
 
     def _set_body_mode(self, enabled: bool) -> None:
         self.preview.body_edit_enabled = enabled
+        self.preview.update()
+        self.preview.setCursor(Qt.CursorShape.CrossCursor if enabled else Qt.CursorShape.OpenHandCursor)
         self.body_tool.setEnabled(enabled)
         self.body_strength.setEnabled(enabled)
-        self.body_radius.setEnabled(enabled)
+        self.body_radius.setEnabled(False)
         self.lock_background.setEnabled(enabled)
         self.body_undo_button.setEnabled(enabled and bool(self.body_operations))
         self.body_clear_button.setEnabled(enabled and bool(self.body_operations))
@@ -494,34 +530,22 @@ class HumanProWindow(QMainWindow):
         if enabled and self.preview_person_mask is None:
             self.status.setText("Для Body Reshape требуется дождаться сегментации человека.")
         elif enabled:
-            self.status.setText("Body Reshape: проведите мышью по фото • Push задаёт направление перетаскиванием")
+            self.status.setText("Body Reshape: потяните левую или правую ручку рамки — меняется только ширина")
         self.render()
 
-    def _add_body_stroke(self, x1: float, y1: float, x2: float, y2: float) -> None:
+    def _set_body_frame(self, left: float, right: float) -> None:
         if self.preview_person_mask is None:
             self.status.setText("Маска человека ещё не готова.")
             return
-        kind = str(self.body_tool.currentData())
-        strength = self.body_strength.value() / 100.0
-        radius = self.body_radius.value() / 100.0
-        center = [(x1 + x2) / 2.0, (y1 + y2) / 2.0]
-        operation: dict[str, object] = {
-            "type": kind, "center": center, "radius": radius,
-            "radius_x": radius, "radius_y": max(radius, radius * 1.7),
-            "strength": strength,
-        }
-        if kind == "push":
-            direction = [x2 - x1, y2 - y1]
-            if abs(direction[0]) + abs(direction[1]) < 0.003:
-                direction = [1.0, 0.0]
-            operation["direction"] = direction
-        elif (kind in {"size", "width"} and x2 < x1) or (kind == "tall" and y2 > y1):
-            operation["strength"] = -strength
-        self.body_operations.append(operation)
+        self.body_operations = [{
+            "type": "width",
+            "frame": [float(left), 0.12, float(right), 0.92],
+            "strength": self.body_strength.value() / 100.0,
+        }]
         self.body_undo_button.setEnabled(True)
         self.body_clear_button.setEnabled(True)
         self.render()
-        self.status.setText(f"Body Reshape • {self.body_tool.currentText()} • операций: {len(self.body_operations)}")
+        self.status.setText("Body Reshape • ширина рамки изменена")
 
     def _undo_body(self) -> None:
         if self.body_operations:
