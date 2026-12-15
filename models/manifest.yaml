@@ -163,3 +163,38 @@ runtime_assets:
           - {name: conv2d_27, shape: [1, 1, 1, 266]}
           - {name: conv2d_31, shape: [1, 1, 1, 1]}
     status: research_only_tensor_shapes_inspected_runtime_semantics_and_decode_unverified
+
+
+research_native_assets:
+  - id: user_mlkit_face_detector_v2_android_engine
+    file: libface_detector_v2_jni.so
+    source: user_supplied_upload
+    sha256: d2d105239f5c723838a6bea81ee9cf828b8a56b4de4bc1f4a2556b320d758851
+    binary_format: ELF64_shared_object
+    architecture: AArch64_ARM64
+    platform: Android_API_21_plus
+    toolchain: Android_NDK_r27
+    soname: libface_detector_v2_jni.so
+    required_android_libraries:
+      - libandroid.so
+      - liblog.so
+      - libjnigraphics.so
+      - libc.so
+      - libm.so
+      - libdl.so
+    exported_jni_api:
+      - FaceDetectorV2Jni_initDetectorJni
+      - FaceDetectorV2Jni_detectFacesImageByteBufferJni
+      - FaceDetectorV2Jni_detectFacesImageByteArrayJni
+      - FaceDetectorV2Jni_detectFacesImageByteBufferMultiPlanesJni
+      - FaceDetectorV2Jni_detectFacesImageByteArrayMultiPlanesJni
+      - FaceDetectorV2Jni_closeDetectorJni
+    capabilities_observed_in_binary:
+      - TensorFlow_Lite_runtime
+      - BlazeFace_detector_pipeline
+      - FSSD_detector_pipeline
+      - Face_contours_landmark_pipeline
+      - AnchorLayers_protobuf_decoder
+    status: research_only_android_arm64_jni_binary_not_loadable_by_windows_x64_python_or_pyinstaller
+    license: not_verified
+    bundled: false
