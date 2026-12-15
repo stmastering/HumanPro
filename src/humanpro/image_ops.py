@@ -16,70 +16,68 @@ def soften_image(
     progress: Callable[[int, int], None] | None = None,
     mask: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Apply edge-preserving smoothing in bounded-memory tiles."""
+    """Multiscale bilateral-grid-style smoothing with fine texture reinjection.
+
+    The low-frequency skin tone is smoothed at several pyramid scales. Fine
+    luminance detail is restored from the source so pores and small features
+    are not flattened into a plastic surface. The face mask is applied by the
+    caller when compositing, keeping eyes, lips and hair untouched.
+    """
     if image is None or image.size == 0:
         raise ValueError("image must be a non-empty array")
     if image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3:
         raise ValueError("image must be an uint8 BGR image")
     if tile_size < 64:
         raise ValueError("tile_size must be at least 64")
-
     if mask is not None and (mask.shape != image.shape[:2] or mask.dtype != np.uint8):
         raise ValueError("mask must be a uint8 array matching image height and width")
 
     amount = int(np.clip(strength, 0, 100))
     if amount == 0:
-        result = image.copy()
         if progress:
             progress(1, 1)
-        return result
+        return image.copy()
 
-    sigma_color = 30 + amount
-    sigma_space = 5 + amount // 5
-    halo = max(1, int(np.ceil(2 * sigma_space)))
     height, width = image.shape[:2]
-    columns = (width + tile_size - 1) // tile_size
-    rows = (height + tile_size - 1) // tile_size
-    total = rows * columns
-    result = np.empty_like(image)
-
-    completed = 0
-    for y0 in range(0, height, tile_size):
-        y1 = min(y0 + tile_size, height)
-        sy0, sy1 = max(0, y0 - halo), min(height, y1 + halo)
-        for x0 in range(0, width, tile_size):
-            x1 = min(x0 + tile_size, width)
-            sx0, sx1 = max(0, x0 - halo), min(width, x1 + halo)
-            source_tile = image[sy0:sy1, sx0:sx1]
-            smooth = cv2.bilateralFilter(
-                source_tile, d=0, sigmaColor=sigma_color, sigmaSpace=sigma_space
-            )
-            core = smooth[y0 - sy0:y1 - sy0, x0 - sx0:x1 - sx0]
-            original_core = image[y0:y1, x0:x1]
-            if mask is None:
-                result[y0:y1, x0:x1] = core
-            else:
-                # A supplied mask controls where the full-strength filtered
-                # result is used. Preview/export intensity is applied once,
-                # by blend_masked_preview, avoiding a double-strength fade.
-                local_alpha = (
-                    mask[y0:y1, x0:x1].astype(np.float32)[..., None]
-                    / 255.0
-                )
-                blended = (
-                    original_core.astype(np.float32) * (1.0 - local_alpha)
-                    + core.astype(np.float32) * local_alpha
-                )
-                result[y0:y1, x0:x1] = np.clip(
-                    np.rint(blended), 0, 255
-                ).astype(np.uint8)
-            completed += 1
-            if progress:
-                progress(completed, total)
-
+    # Build two low-frequency levels; filtering at reduced resolutions keeps
+    # CPU cost bounded even for high-resolution portraits.
+    half_size = (max(1, width // 2), max(1, height // 2))
+    quarter_size = (max(1, width // 4), max(1, height // 4))
+    half = cv2.resize(image, half_size, interpolation=cv2.INTER_AREA)
+    quarter = cv2.resize(half, quarter_size, interpolation=cv2.INTER_AREA)
+    sigma_color = 18.0 + amount * 0.55
+    quarter_base = cv2.bilateralFilter(
+        quarter, d=0, sigmaColor=sigma_color, sigmaSpace=7.0 + amount * 0.10
+    )
+    half_base = cv2.bilateralFilter(
+        half, d=0, sigmaColor=sigma_color * 0.72, sigmaSpace=5.0 + amount * 0.07
+    )
+    quarter_up = cv2.resize(
+        quarter_base, half_size, interpolation=cv2.INTER_CUBIC
+    )
+    half_detail = half.astype(np.float32) - cv2.GaussianBlur(
+        half.astype(np.float32), (0, 0), 1.15
+    )
+    half_mix = (
+        half_base.astype(np.float32) * 0.68
+        + quarter_up.astype(np.float32) * 0.32
+        + half_detail * 0.55
+    )
+    base = cv2.resize(
+        np.clip(half_mix, 0, 255).astype(np.uint8),
+        (width, height),
+        interpolation=cv2.INTER_CUBIC,
+    )
+    fine_detail = image.astype(np.float32) - cv2.GaussianBlur(
+        image.astype(np.float32), (0, 0), 1.35
+    )
+    texture_keep = 0.62 + 0.25 * (1.0 - amount / 100.0)
+    result = np.clip(
+        base.astype(np.float32) + fine_detail * texture_keep, 0, 255
+    ).astype(np.uint8)
+    if progress:
+        progress(1, 1)
     return np.ascontiguousarray(result)
-
-
 def blend_masked_preview(
     original: np.ndarray,
     smoothed: np.ndarray,
