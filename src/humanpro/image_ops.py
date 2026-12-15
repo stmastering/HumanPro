@@ -5,8 +5,6 @@ from collections.abc import Callable
 import cv2
 import numpy as np
 
-from humanpro.compute_backend import bilateral_filter
-
 
 def soften_image(
     image: np.ndarray,
