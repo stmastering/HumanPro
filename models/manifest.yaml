@@ -3,16 +3,16 @@ models:
   - id: blazeface
     file: blazeface.tfl
     role: face_detection
-    runtime: TODO(verify)
+    runtime: ai-edge-litert
     source: user_supplied_bundle
     code_license: TODO(verify)
     weights_license: TODO(verify)
     training_dataset: TODO(verify)
     revision: TODO(verify)
-    sha256: TODO(verify)
-    input_contract: TODO(verify)
-    output_contract: TODO(verify)
-    status: inspect_only
+    sha256: 8d13b7fae74af625c641226813616a2117bd6bca19eb3b75574621fc08557f27
+    input_contract: TODO(runtime inspection required)
+    output_contract: TODO(runtime inspection required)
+    status: local_import_supported_not_validated
 
   - id: face_contours
     file: contours.tfl
