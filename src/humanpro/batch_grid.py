@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QListView,
     QListWidget,
-    QVBoxLayout,
     QToolButton,
     QWidget,
 )
