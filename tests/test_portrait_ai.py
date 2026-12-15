@@ -9,6 +9,7 @@ from humanpro.portrait_ai import (
     build_portrait_mask,
     exclude_lip_contours,
     person_probability,
+    skin_alpha_from_labels,
 )
 
 
@@ -130,3 +131,15 @@ def test_bisenet_onnx_runtime_smoke():
     assert labels.dtype == np.uint8
     assert int(labels.min()) >= 0
     assert int(labels.max()) <= 18
+
+
+def test_skin_alpha_selects_all_skin_and_softens_outer_ears():
+    labels = np.arange(19, dtype=np.uint8).reshape(1, 19)
+    alpha = skin_alpha_from_labels(labels)
+    assert alpha[0, 1] == 1.0   # skin, including forehead
+    assert alpha[0, 10] == 1.0  # nose
+    assert alpha[0, 14] == 1.0  # neck
+    assert alpha[0, 7] == pytest.approx(0.28)
+    assert alpha[0, 8] == pytest.approx(0.28)
+    for protected in (2, 3, 4, 5, 6, 9, 11, 12, 13, 15, 16, 17, 18):
+        assert alpha[0, protected] == 0.0
