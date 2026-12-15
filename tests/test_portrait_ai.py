@@ -73,3 +73,16 @@ def test_face_mesh_runtime_detects_no_face_in_blank_frame():
     assert mask.shape == (64, 64)
     assert mask.dtype == np.uint8
     assert not np.any(mask)
+
+
+def test_mlkit_two_class_logits_return_person_probability():
+    import numpy as np
+
+    from humanpro.portrait_ai import person_probability
+
+    logits = np.array([[[[0.0, 2.0], [2.0, 0.0]]]], dtype=np.float32)
+    result = person_probability(logits)
+
+    assert result.shape == (1, 2)
+    assert result[0, 0] == pytest.approx(0.880797, rel=1e-5)
+    assert result[0, 1] == pytest.approx(0.119203, rel=1e-5)
