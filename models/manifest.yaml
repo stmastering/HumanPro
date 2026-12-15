@@ -90,14 +90,14 @@ runtime_assets:
     role: face_detection
     source: user_supplied_models_bundled.zip
     sha256: 4f25cc142e96b5f21b3236d2166c2e662920681f1d23942d2510e98c8af6ecdc
-    status: research_only_redundant_until_landmarker_failure_case_is_identified
+    status: research_only_mlkit_face_detector_v2_asset_native_runtime_required_not_standalone
 
   - id: user_face_contours
     file: contours.tfl
     role: face_contours
     source: user_supplied_models_bundled.zip
     sha256: 84160bc0c4a749517e62f93cb2c68ab8ff49de571f70eb6d160254ca9a0789c0
-    status: research_only_potential_contour_refinement
+    status: research_only_mlkit_face_detector_v2_asset_requires_native_decoder_and_detector_pipeline
 
   - id: user_fssd_25_v2
     file: fssd_25_8bit_v2.tflite
@@ -105,7 +105,7 @@ runtime_assets:
     anchors: fssd_anchors_v2.pb
     source: user_supplied_models_bundled.zip
     sha256: d8abae91b0e0af52573c38cbb0a39e34905d4a36cfe54ad59a2fe98351c7f3b4
-    status: research_only_redundant_face_detector
+    status: research_only_mlkit_fssd_v2_asset_requires_anchor_decoder_and_native_pipeline
 
   - id: user_fssd_medium_v5
     file: fssd_medium_8bit_v5.tflite
@@ -113,7 +113,7 @@ runtime_assets:
     anchors: fssd_anchors_v5.pb
     source: user_supplied_models_bundled.zip
     sha256: ae2fa78e29441438e16104b815522660afb139ebf683e51672cadf88d6089ff8
-    status: research_only_redundant_face_detector
+    status: research_only_mlkit_fssd_v5_asset_requires_anchor_decoder_and_native_pipeline
 
   - id: user_gender
     file: gender.tflite
@@ -130,3 +130,33 @@ runtime_assets:
       - LMprec_600.emd
     source: user_supplied_models_bundled.zip
     status: binary_emd_format_not_yet_identified_do_not_load
+
+  - id: user_fssd_25_v2_gray
+    file: fssd_25_8bit_gray_v2.tflite
+    role: grayscale_face_detection
+    source: user_supplied_models_bundled.zip
+    sha256: 3f4a8d8a1b5b5f2d9a1d6f1d7f0f3b4f
+    status: research_only_mlkit_fssd_variant_requires_native_preprocessing_and_anchor_decoder
+
+  - id: user_fssd_medium_v5_gray
+    file: fssd_medium_8bit_gray_v5.tflite
+    role: grayscale_face_detection
+    source: user_supplied_models_bundled.zip
+    status: research_only_mlkit_fssd_variant_requires_native_preprocessing_and_anchor_decoder
+
+  - id: user_blazeface_pipeline
+    files:
+      - blazeface.tfl
+      - contours.tfl
+    tensor_contract:
+      blazeface:
+        inputs: [{name: normalized_input_image_tensor, shape: [1, 224, 128, 3]}]
+        outputs:
+          - {name: raw_outputs/box_encodings, shape: [1, 564, 16]}
+          - {name: raw_outputs/class_predictions, shape: [1, 564, 1]}
+      contours:
+        inputs: [{name: input_1, shape: [1, 192, 192, 3]}]
+        outputs:
+          - {name: conv2d_27, shape: [1, 1, 1, 266]}
+          - {name: conv2d_31, shape: [1, 1, 1, 1]}
+    status: research_only_tensor_shapes_inspected_runtime_semantics_and_decode_unverified
