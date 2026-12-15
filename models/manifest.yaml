@@ -1,105 +1,66 @@
-schema_version: 1
+schema_version: 2
+distribution_policy:
+  installer_contains_model_weights: false
+  install_location: "%APPDATA%/HumanPro/models"
+  download_policy: "HTTPS download on demand; pinned SHA-256; atomic .part replacement"
+  offline_policy: "Previously downloaded verified models remain available offline"
+
 runtime_assets:
   - id: face_landmarker
     file: face_landmarker.task
-    source: Google MediaPipe official model host
+    role: face_detection_and_478_landmarks
+    source: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
     license: Apache-2.0
     sha256: 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
-    status: downloaded_hash_verified_and_bundled
+    max_bytes: 31457280
+    status: downloaded_on_demand_and_hash_verified
 
 models:
+  - id: selfie_segmentation
+    file: selfie_segmenter.tflite
+    role: person_segmentation
+    runtime: ai-edge-litert
+    source: https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite
+    license: Apache-2.0 (Google MediaPipe model card)
+    sha256: 191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b
+    max_bytes: 4194304
+    input_contract: RGB 256x256; model tensor metadata is validated at runtime
+    output_contract: foreground/person probability mask; adapter accepts one-channel probabilities/logits
+    status: downloaded_on_demand_and_hash_verified
+
   - id: blazeface
     file: blazeface.tfl
     role: face_detection
-    runtime: TODO(verify)
     source: user_supplied_bundle
-    code_license: TODO(verify)
-    weights_license: TODO(verify)
-    training_dataset: TODO(verify)
-    revision: TODO(verify)
-    sha256: TODO(verify)
-    input_contract: TODO(verify)
-    output_contract: TODO(verify)
-    status: inspect_only
+    sha256: 4f25cc142e96b5f21b3236d2166c2e662920681f1d23942d2510e98c8af6ecdc
+    status: not_required_separate_model; Face Landmarker task already includes face detection
 
   - id: face_contours
     file: contours.tfl
     role: face_landmarks_or_contours
-    runtime: TODO(verify)
     source: user_supplied_bundle
-    code_license: TODO(verify)
-    weights_license: TODO(verify)
-    training_dataset: TODO(verify)
-    revision: TODO(verify)
-    sha256: TODO(verify)
-    input_contract: TODO(verify)
-    output_contract: TODO(verify)
-    status: inspect_only
-
-  - id: retouch
-    file: retouch.tflite
-    role: image_retouch
-    runtime: TODO(verify)
-    source: user_supplied_bundle
-    code_license: TODO(verify)
-    weights_license: TODO(verify)
-    training_dataset: TODO(verify)
-    revision: TODO(verify)
-    sha256: TODO(verify)
-    input_contract: TODO(verify)
-    output_contract: TODO(verify)
-    status: inspect_only
-
-  - id: selfie_segmentation
-    file: selfiesegmentation_mlkit-256x256-2021_01_19-v1215.f16.tflite
-    role: person_segmentation
-    runtime: ai-edge-litert
-    source: Google ML Kit Selfie Segmentation model card; user_supplied_bundle
-    code_license: Apache-2.0 (MediaPipe / ML Kit model card)
-    weights_license: Apache-2.0 (model card; binary identity still hash-checked locally)
-    training_dataset: TODO(verify)
-    revision: ML Kit Selfie Segmentation
-    sha256: 8d13b7fae74af625c641226813616a2117bd6bca19eb3b75574621fc08557f27
-    input_contract: 1x256x256x3 RGB float32 normalized to [0,1]
-    output_contract: 1x256x256x2 background/person logits; softmax over final axis; select person channel 1
-    status: adapter_implemented_runtime_test_pending
+    sha256: 84160bc0c4a749517e62f93cb2c68ab8ff49de571f70eb6d160254ca9a0789c0
+    status: inspect_only; MediaPipe Face Landmarker supplies dense landmarks
 
   - id: fssd_25_v2
     file: fssd_25_8bit_v2.tflite
     role: face_detection
-    runtime: TODO(verify)
     source: user_supplied_bundle
-    code_license: TODO(verify)
-    weights_license: TODO(verify)
-    training_dataset: TODO(verify)
-    revision: TODO(verify)
-    sha256: TODO(verify)
-    input_contract: TODO(verify)
-    output_contract: TODO(verify)
-    status: inspect_only
+    sha256: d8abae91b0e0af52573c38cbb0a39e34905d4a36cfe54ad59a2fe98351c7f3b4
+    anchors: fssd_anchors_v2.pb
+    status: inspect_only; redundant until a validated accuracy/performance advantage is demonstrated
 
   - id: fssd_medium_v5
     file: fssd_medium_8bit_v5.tflite
     role: face_detection
-    runtime: TODO(verify)
     source: user_supplied_bundle
-    code_license: TODO(verify)
-    weights_license: TODO(verify)
-    training_dataset: TODO(verify)
-    revision: TODO(verify)
-    sha256: TODO(verify)
-    input_contract: TODO(verify)
-    output_contract: TODO(verify)
-    status: inspect_only
+    sha256: ae2fa78e29441438e16104b815522660afb139ebf683e51672cadf88d6089ff8
+    anchors: fssd_anchors_v5.pb
+    status: inspect_only; redundant until a validated accuracy/performance advantage is demonstrated
 
-  - id: gender_classifier
-    file: gender.tflite
-    role: classification
-    runtime: TODO(verify)
+  - id: retouch
+    file: retouch.tflite
+    role: image_inpainting_or_retouch
     source: user_supplied_bundle
-    code_license: TODO(verify)
-    weights_license: TODO(verify)
-    training_dataset: TODO(verify)
-    revision: TODO(verify)
-    sha256: TODO(verify)
-    status: excluded_from_v1
+    sha256: c54200d1aace2f826d4444c36afe440b7f71d5a8d31610e9166444bb40153d44
+    status: blocked_pending_model_card_license_and_tensor_contract_verification
