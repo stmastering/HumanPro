@@ -106,8 +106,8 @@ class BatchGrid(QListWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        # Use each item's sizeHint rather than IconMode's implicit grid cells.
-        # Mixed portrait/landscape thumbnails then stay in one non-overlapping row.
+        # Use a horizontal list with per-item size hints so thumbnails remain
+        # visible and selectable without IconMode's implicit grid constraints.
         self.setViewMode(QListView.ViewMode.ListMode)
         self.setFlow(QListView.Flow.LeftToRight)
         self.setWrapping(False)
