@@ -137,13 +137,23 @@ def apply_body_warp(
         alpha, map_x, map_y, interpolation=cv2.INTER_LINEAR,
         borderMode=cv2.BORDER_CONSTANT, borderValue=0,
     )
+    # Pixels occupied by the original silhouette but vacated by the warped
+    # silhouette need a background plate; otherwise the old body position
+    # remains visible as a ghost. OpenCV inpainting is the lightweight MVP
+    # fallback until a licensed LaMa model is integrated.
+    vacated = np.uint8((alpha > 0.20) & (moved_mask < 0.15)) * 255
+    if np.any(vacated) and source.dtype == np.uint8:
+        inpaint_radius = max(2.0, min(7.0, min(width, height) * 0.006))
+        background = cv2.inpaint(source, vacated, inpaint_radius, cv2.INPAINT_TELEA)
+    else:
+        background = source
     alpha = moved_mask
     feather_px = max(0.0, float(feather) * min(width, height))
     if feather_px > 0:
         blur = max(0.1, feather_px / 2.0)
         alpha = cv2.GaussianBlur(alpha, (0, 0), blur)
     alpha = np.clip(alpha[..., None], 0.0, 1.0)
-    result = source.astype(np.float32) * (1.0 - alpha) + warped.astype(np.float32) * alpha
+    result = background.astype(np.float32) * (1.0 - alpha) + warped.astype(np.float32) * alpha
     if np.issubdtype(source.dtype, np.integer):
         limits = np.iinfo(source.dtype)
         result = np.clip(np.rint(result), limits.min, limits.max)
