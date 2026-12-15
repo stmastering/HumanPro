@@ -5,7 +5,12 @@ import pytest
 
 from humanpro.research import masks
 from humanpro.research.recipe import (
-    OPS, Recipe, RecipeError, default_op, preset, validate,
+    OPS,
+    Recipe,
+    RecipeError,
+    default_op,
+    preset,
+    validate,
 )
 
 
