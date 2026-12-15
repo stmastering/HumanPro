@@ -37,3 +37,23 @@ def test_import_model_archive_rejects_missing_model(tmp_path: Path):
 
     with pytest.raises(ValueError, match="не найдена"):
         import_model_archive(archive_path, tmp_path / "models")
+
+
+def test_person_mask_is_intersected_with_face_region():
+    import numpy as np
+
+    from humanpro.portrait_ai import build_portrait_mask
+
+    class FakeFaceMasker:
+        def mask(self, image):
+            return np.full(image.shape[:2], 255, dtype=np.uint8)
+
+    class FakeSegmenter:
+        def predict(self, image):
+            return np.full(image.shape[:2], 0.5, dtype=np.float32)
+
+    image = np.zeros((24, 32, 3), dtype=np.uint8)
+    result = build_portrait_mask(image, FakeFaceMasker(), FakeSegmenter())
+    assert result.shape == image.shape[:2]
+    assert result.dtype == np.uint8
+    assert np.all((result > 0) & (result < 255))
