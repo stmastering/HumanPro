@@ -60,8 +60,6 @@ def test_litert_person_segmenter_runtime_smoke():
 
 def test_face_mask_lip_guard_clears_feathered_upper_lip_region():
     """The post-feather lip exclusion prevents smoothing from crossing the lip line."""
-    from humanpro.portrait_ai import FaceMasker
-
     # The geometry is exercised by the real runtime smoke test; this unit test
     # protects the mask post-processing contract via a small synthetic guard.
     mask = np.full((100, 100), 255, dtype=np.uint8)
