@@ -44,6 +44,6 @@ ruff check .
 pytest -q
 ```
 
-The GitHub Actions Windows workflow creates a portable onedir package. PySide6 Essentials replaces the full PySide6 meta-package (no Qt WebEngine/PDF addons); OpenCV is headless because the UI is rendered by Qt. PyInstaller excludes unused Matplotlib and tkinter modules and collects only required runtime binaries/modules.
+The GitHub Actions Windows workflow creates a portable onedir package. PySide6 Essentials replaces the full PySide6 meta-package (no Qt WebEngine/PDF addons); OpenCV is supplied by MediaPipe's contrib dependency; the unused FFmpeg video-I/O binary is pruned from the frozen package. PyInstaller excludes unused Matplotlib and tkinter modules and collects only required runtime binaries/modules.
 
 See `models/manifest.yaml`, `THIRD_PARTY_NOTICES.md` and `docs/architecture.md`.
