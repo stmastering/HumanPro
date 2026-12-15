@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import urllib.request
-from threading import Lock
 from pathlib import Path
+from threading import Lock
 
 MODEL_DIR = Path(os.environ.get("APPDATA", Path.home())) / "HumanPro" / "models"
 _MODEL_LOCK = Lock()
@@ -35,12 +36,19 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _bundled_asset(asset: dict[str, object]) -> Path | None:
+    root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+    candidate = root / "models" / str(asset["filename"])
+    return candidate if _is_valid(candidate, asset) else None
+
+
 def asset_path(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
     try:
-        filename = ASSETS[asset_id]["filename"]
+        asset = ASSETS[asset_id]
     except KeyError as exc:
         raise ValueError(f"Unknown model asset: {asset_id}") from exc
-    return model_dir / str(filename)
+    bundled = _bundled_asset(asset)
+    return bundled if bundled is not None else model_dir / str(asset["filename"])
 
 
 def _is_valid(path: Path, asset: dict[str, object]) -> bool:
@@ -58,6 +66,10 @@ def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
         asset = ASSETS[asset_id]
     except KeyError as exc:
         raise ValueError(f"Unknown model asset: {asset_id}") from exc
+
+    bundled = _bundled_asset(asset)
+    if bundled is not None:
+        return bundled
 
     model_dir.mkdir(parents=True, exist_ok=True)
     destination = model_dir / str(asset["filename"])
@@ -94,7 +106,7 @@ def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
 
 
 def ensure_required_models(model_dir: Path = MODEL_DIR) -> dict[str, Path]:
-    """Fetch both required runtime assets; no model weights are bundled in the installer."""
+    """Return bundled assets or fetch verified models into the per-user cache."""
     with _MODEL_LOCK:
         return {
             asset_id: download_asset(asset_id, model_dir)
