@@ -5,6 +5,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+
 class LiteRTPersonSegmenter:
     """Local person mask using the pinned Google MediaPipe LiteRT model."""
 
