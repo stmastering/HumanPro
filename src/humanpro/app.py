@@ -210,6 +210,7 @@ class HumanProWindow(QMainWindow):
         self.preview_original: np.ndarray | None = None
         self.preview_result: np.ndarray | None = None
         self.preview_mask: np.ndarray | None = None
+        self.preview_smooth: np.ndarray | None = None
         self.image_path: Path | None = None
         self.show_original = False
         self.show_mask = False
@@ -348,6 +349,55 @@ class HumanProWindow(QMainWindow):
                 known.add(path)
         self.queue_label.setText(f"Очередь пакетной обработки • {len(self.batch_files)} фото")
         self._update_run_state()
+        self.queue.setCurrentRow(len(self.batch_files) - len(filenames))
+        if self.batch_files:
+            self.open_queued_photo(self.queue.currentRow())
+
+    def open_queued_photo(self, row: int) -> None:
+        if 0 <= row < len(self.batch_files):
+            path = self.batch_files[row]
+            try:
+                image = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
+            except (OSError, cv2.error):
+                image = None
+            if image is None:
+                self.status.setText(f"Не удалось открыть: {path.name}")
+                return
+            self._load_image_array(path, image)
+
+    def _load_image_array(self, path: Path, image: np.ndarray) -> None:
+        self.original = np.ascontiguousarray(image)
+        self.image_path = path
+        self.show_original = False
+        height, width = image.shape[:2]
+        scale = min(1.0, PREVIEW_MAX_EDGE / max(width, height))
+        self.preview_original = (
+            cv2.resize(image, (round(width * scale), round(height * scale)),
+                       interpolation=cv2.INTER_AREA)
+            if scale < 1.0 else image.copy()
+        )
+        self.preview_mask = None
+        self.preview_result = None
+        self.preview_smooth = None
+        self.show_mask = False
+        self.export_button.setEnabled(True)
+        self.compare_button.setEnabled(False)
+        self.mask_button.setEnabled(False)
+        try:
+            self._ensure_ai()
+            self.preview_mask = prepare_mask(
+                self.preview_original, self.face_masker, self.segmenter
+            )
+            self.preview_smooth = soften_image(self.preview_original, 100)
+            self.render()
+        except (RuntimeError, OSError, ValueError, cv2.error) as exc:
+            QMessageBox.warning(self, "HumanPro", f"Не удалось обработать фото: {exc}")
+            return
+        self.compare_button.setEnabled(True)
+        self.mask_button.setEnabled(True)
+        self.status.setText(
+            f"{width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
+        )
 
     def choose_output_dir(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Папка экспорта")
@@ -397,7 +447,10 @@ class HumanProWindow(QMainWindow):
         filename, _ = QFileDialog.getOpenFileName(self, "Открыть фото", "", RASTER_FILTER)
         if not filename:
             return
-        image = cv2.imread(filename, cv2.IMREAD_COLOR)
+        try:
+            image = cv2.imdecode(np.fromfile(filename, dtype=np.uint8), cv2.IMREAD_COLOR)
+        except (OSError, cv2.error):
+            image = None
         if image is None:
             QMessageBox.warning(self, "HumanPro", "Не удалось открыть файл.")
             return
@@ -419,6 +472,10 @@ class HumanProWindow(QMainWindow):
         self.show_mask = False
         try:
             self._ensure_ai()
+            self.preview_mask = prepare_mask(
+                self.preview_original, self.face_masker, self.segmenter
+            )
+            self.preview_smooth = soften_image(self.preview_original, 100)
             self.render()
         except (RuntimeError, OSError, ValueError, cv2.error) as exc:
             QMessageBox.warning(self, "HumanPro", f"Не удалось запустить распознавание лица: {exc}")
@@ -433,12 +490,17 @@ class HumanProWindow(QMainWindow):
         if self.preview_original is None:
             return
         self._ensure_ai()
-        self.preview_mask = prepare_mask(
-            self.preview_original, self.face_masker, self.segmenter
+        if self.preview_mask is None or self.preview_smooth is None:
+            return
+        alpha = (
+            self.preview_mask.astype(np.float32) / 255.0
+            * (self.strength.value() / 100.0 * 0.65)
+        )[..., None]
+        mixed = (
+            self.preview_original.astype(np.float32) * (1.0 - alpha)
+            + self.preview_smooth.astype(np.float32) * alpha
         )
-        self.preview_result = soften_image(
-            self.preview_original, self.strength.value(), mask=self.preview_mask
-        )
+        self.preview_result = np.clip(np.rint(mixed), 0, 255).astype(np.uint8)
         if self.show_mask:
             self._show(cv2.cvtColor(self.preview_mask, cv2.COLOR_GRAY2BGR))
         else:
