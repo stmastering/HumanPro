@@ -82,6 +82,28 @@ def person_probability(output: np.ndarray) -> np.ndarray:
     return np.clip(mask, 0.0, 1.0)
 
 
+
+def exclude_lip_contours(
+    face_mask: np.ndarray,
+    lip_polygons: list[np.ndarray],
+    guard_width: int,
+) -> np.ndarray:
+    """Remove lips plus a narrow safety margin from a feathered face mask."""
+    if face_mask.ndim != 2:
+        raise ValueError("Ожидается одноканальная маска лица")
+    guard = np.zeros_like(face_mask, dtype=np.uint8)
+    for polygon in lip_polygons:
+        points = np.asarray(polygon, dtype=np.int32).reshape(-1, 2)
+        if len(points) >= 3:
+            cv2.fillPoly(guard, [cv2.convexHull(points)], 255)
+    width = max(3, int(guard_width) | 1)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (width, width))
+    guard = cv2.dilate(guard, kernel)
+    result = face_mask.copy()
+    result[guard > 0] = 0
+    return result
+
+
 class FaceMasker:
     """MediaPipe Tasks Face Landmarker -> feathered face-region mask."""
 
@@ -162,26 +184,20 @@ class FaceMasker:
         feather = max(3, round(min(width, height) * 0.006) | 1)
         mask = cv2.GaussianBlur(mask, (feather, feather), 0)
 
-        # Feathering can spill the face mask back across the vermilion border.
-        # Re-apply a dilated lip exclusion afterwards to protect both lips and
-        # the narrow skin strip immediately above the upper lip.
-        lip_guard = np.zeros_like(mask)
-        for face in result.face_landmarks:
-            points = np.array(
-                [(int(face[i].x * w), int(face[i].y * h)) for i in self._LIPS],
+        # Build the lip exclusion in final-image coordinates, after resizing
+        # and feathering the face mask. This keeps the vermilion border crisp
+        # and prevents the feather from leaking back over the lips.
+        lip_polygons = [
+            np.array(
+                [(int(face[i].x * width), int(face[i].y * height)) for i in self._LIPS],
                 dtype=np.int32,
             )
-            cv2.fillPoly(lip_guard, [cv2.convexHull(points)], 255)
-        guard_width = max(3, round(min(w, h) * 0.012) | 1)
-        guard_kernel = cv2.getStructuringElement(
-            cv2.MORPH_ELLIPSE, (guard_width, guard_width)
+            for face in result.face_landmarks
+        ]
+        mask = exclude_lip_contours(
+            mask, lip_polygons,
+            max(3, round(min(width, height) * 0.012) | 1),
         )
-        lip_guard = cv2.dilate(lip_guard, guard_kernel)
-        if scale < 1.0:
-            lip_guard = cv2.resize(
-                lip_guard, (width, height), interpolation=cv2.INTER_NEAREST
-            )
-        mask[ lip_guard > 0 ] = 0
         return mask
 
     def close(self) -> None:
