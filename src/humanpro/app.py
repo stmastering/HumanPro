@@ -989,6 +989,9 @@ def _face_runtime_self_test() -> int:
         masker = FaceMasker(model_path, download_asset("face_parsing"))
         probe = np.zeros((96, 96, 3), dtype=np.uint8)
         mask = masker.mask(probe)
+        parsed = masker.parser.predict_labels(probe)
+        if parsed.shape != probe.shape[:2] or parsed.dtype != np.uint8:
+            raise RuntimeError(f"Unexpected BiSeNet output: {parsed.shape}, {parsed.dtype}")
         if mask.shape != probe.shape[:2] or mask.dtype != np.uint8:
             raise RuntimeError(
                 f"Unexpected face-mask output: shape={mask.shape}, dtype={mask.dtype}"
