@@ -1,4 +1,4 @@
-name: Windows build (external models, locked cache)
+name: Windows build (research bundle)
 
 on:
   push:
@@ -24,6 +24,20 @@ jobs:
           pip install -e ".[build]"
       - name: Lint
         run: ruff check .
+      - name: Download and verify runtime models
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build_models | Out-Null
+          $models = @(
+            @{ url = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"; file = "face_landmarker.task"; sha = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff" },
+            @{ url = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite"; file = "selfie_segmenter.tflite"; sha = "191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b" }
+          )
+          foreach ($model in $models) {
+            $target = Join-Path "build_models" $model.file
+            Invoke-WebRequest -Uri $model.url -OutFile $target
+            $actual = (Get-FileHash $target -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $model.sha) { throw "SHA-256 mismatch for $($model.file): $actual" }
+          }
       - name: Prepare third-party license
         shell: pwsh
         run: Invoke-WebRequest -Uri "https://www.apache.org/licenses/LICENSE-2.0.txt" -OutFile LICENSE-APACHE-2.0.txt
@@ -32,9 +46,9 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-all cv2 --collect-all PySide6 --collect-submodules mediapipe --collect-binaries mediapipe --collect-all ai_edge_litert src/humanpro/__main__.py
+          pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-submodules mediapipe.tasks --collect-submodules ai_edge_litert --exclude-module matplotlib --exclude-module tkinter --add-data "build_models;models" src/humanpro/__main__.py
           $modelFiles = Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Extension -in @(".tflite", ".tfl", ".task") }
-          if ($modelFiles) { throw "Model weights must not be bundled: $($modelFiles.FullName -join ', ')" }
+          if ($modelFiles.Count -ne 2) { throw "Expected exactly two verified runtime models in installer, found $($modelFiles.Count)" }
           New-Item -ItemType Directory -Force dist/HumanPro/LICENSES | Out-Null
           Copy-Item LICENSE-APACHE-2.0.txt dist/HumanPro/LICENSES/Apache-2.0.txt
           Copy-Item THIRD_PARTY_NOTICES.md dist/HumanPro/THIRD_PARTY_NOTICES.md
