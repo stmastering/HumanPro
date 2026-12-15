@@ -27,7 +27,8 @@ The MediaPipe weights and BiSeNet ONNX parser are downloaded and hash-verified d
 - Code license: MIT (yakhyo/face-parsing).
 - Weight terms: non-commercial research only; trained on CelebAMask-HQ, whose dataset terms are non-commercial.
 - Use: semantic face parsing; HumanPro combines skin (1), nose (10), neck (14) and softly weighted outer ears (7, 8), while protecting brows, eyes, lips and mouth.
-- Runtime: ONNX Runtime CPU; model is downloaded with SHA-256 verification and bundled in the portable Windows build.
+- Runtime: ONNX Runtime CPU (MIT; Microsoft); its license text is included in `LICENSES/ONNX-Runtime-MIT.txt`. The BiSeNet repository MIT license is included in `LICENSES/BiSeNet-MIT.txt`.
+- The checkpoint remains non-commercial research-only regardless of the permissive code license; do not use this build commercially.
 
 ## Research-only models not bundled
 
