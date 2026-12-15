@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtCore import QPointF, Qt, QThread, Signal
+from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -22,47 +23,203 @@ from PySide6.QtWidgets import (
 )
 
 from humanpro.image_ops import soften_image
+from humanpro.portrait_ai import (
+    FaceMasker,
+    LiteRTPersonSegmenter,
+    build_portrait_mask,
+    import_model_archive,
+)
 
 PREVIEW_MAX_EDGE = 1536
 RASTER_FILTER = "Photos (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"
-RAW_SUFFIXES = {".nef", ".nrw", ".cr2", ".cr3", ".arw", ".dng"}
+MODEL_FILTER = "Model archive (*.zip)"
+
+
+def model_directory() -> Path:
+    root = Path(os.environ.get("APPDATA", Path.home()))
+    return root / "HumanPro" / "models"
+
+
+def prepare_mask(image: np.ndarray, masker: FaceMasker,
+                 segmenter: LiteRTPersonSegmenter | None) -> np.ndarray:
+    height, width = image.shape[:2]
+    scale = min(1.0, 1280.0 / max(width, height))
+    if scale < 1.0:
+        proxy = cv2.resize(
+            image, (round(width * scale), round(height * scale)),
+            interpolation=cv2.INTER_AREA,
+        )
+        mask = build_portrait_mask(proxy, masker, segmenter)
+        return cv2.resize(mask, (width, height), interpolation=cv2.INTER_LINEAR)
+    return build_portrait_mask(image, masker, segmenter)
+
+
+class ZoomableImageLabel(QLabel):
+    """Image viewport: wheel zoom and Space + left-drag pan."""
+
+    def __init__(self) -> None:
+        super().__init__("Добавьте фотографию")
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setMinimumSize(640, 480)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(True)
+        self.setStyleSheet(
+            "QLabel { background: #171717; color: #888888; border: 1px solid #414141; }"
+        )
+        self.source_pixmap: QPixmap | None = None
+        self.zoom = 1.0
+        self.offset = QPointF(0.0, 0.0)
+        self.space_down = False
+        self.dragging = False
+        self.last_mouse = QPointF()
+
+    def set_image(self, pixmap: QPixmap) -> None:
+        self.source_pixmap = pixmap
+        self.zoom = 1.0
+        self.offset = QPointF(0.0, 0.0)
+        self.update()
+
+    def paintEvent(self, event: object) -> None:
+        if self.source_pixmap is None:
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), Qt.GlobalColor.black)
+        source = self.source_pixmap
+        fit = min(self.width() / source.width(), self.height() / source.height())
+        scale = fit * self.zoom
+        size = source.size() * scale
+        target = QPointF(
+            (self.width() - size.width()) / 2.0 + self.offset.x(),
+            (self.height() - size.height()) / 2.0 + self.offset.y(),
+        )
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.drawPixmap(
+            target.x(), target.y(), size.width(), size.height(), source
+        )
+
+    def wheelEvent(self, event: object) -> None:
+        if self.source_pixmap is None:
+            return
+        old_zoom = self.zoom
+        factor = 1.15 if event.angleDelta().y() > 0 else 1.0 / 1.15
+        new_zoom = min(8.0, max(0.1, old_zoom * factor))
+        if new_zoom == old_zoom:
+            return
+        fit = min(
+            self.width() / self.source_pixmap.width(),
+            self.height() / self.source_pixmap.height(),
+        )
+        old_scale = fit * old_zoom
+        new_scale = fit * new_zoom
+        center = QPointF(self.width() / 2.0, self.height() / 2.0)
+        cursor = QPointF(event.position())
+        image_point = (cursor - center - self.offset) / old_scale
+        self.offset = cursor - center - image_point * new_scale
+        self.zoom = new_zoom
+        self.update()
+        event.accept()
+
+    def keyPressEvent(self, event: object) -> None:
+        if event.key() == Qt.Key.Key_Space:
+            self.space_down = True
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event: object) -> None:
+        if event.key() == Qt.Key.Key_Space:
+            self.space_down = False
+            self.dragging = False
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            event.accept()
+            return
+        super().keyReleaseEvent(event)
+
+    def mousePressEvent(self, event: object) -> None:
+        self.setFocus()
+        if self.space_down and event.button() == Qt.MouseButton.LeftButton:
+            self.dragging = True
+            self.last_mouse = QPointF(event.position())
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: object) -> None:
+        if self.dragging:
+            current = QPointF(event.position())
+            self.offset += current - self.last_mouse
+            self.last_mouse = current
+            self.update()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: object) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.dragging:
+            self.dragging = False
+            self.setCursor(
+                Qt.CursorShape.OpenHandCursor if self.space_down
+                else Qt.CursorShape.ArrowCursor
+            )
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
 class BatchWorker(QThread):
     progress = Signal(int, int, str)
     finished_ok = Signal(int, int, str)
 
-    def __init__(self, files: list[Path], output_dir: Path, strength: int) -> None:
+    def __init__(self, files: list[Path], output_dir: Path, strength: int,
+                 model_path: Path | None) -> None:
         super().__init__()
         self.files = files
         self.output_dir = output_dir
         self.strength = strength
+        self.model_path = model_path
         self._cancel_requested = False
 
     def cancel(self) -> None:
         self._cancel_requested = True
 
     def run(self) -> None:
-        succeeded = 0
-        failed = 0
-        total = len(self.files)
+        succeeded = failed = 0
+        masker = None
+        segmenter = None
+        try:
+            masker = FaceMasker()
+            if self.model_path and self.model_path.is_file():
+                segmenter = LiteRTPersonSegmenter(self.model_path)
+        except Exception:
+            failed += len(self.files)
+            self.finished_ok.emit(0, failed, "failed: AI runtime unavailable")
+            return
         self.output_dir.mkdir(parents=True, exist_ok=True)
-        for index, source_path in enumerate(self.files, start=1):
-            if self._cancel_requested:
-                break
-            self.progress.emit(index - 1, total, source_path.name)
-            try:
-                image = cv2.imread(str(source_path), cv2.IMREAD_COLOR)
-                if image is None:
-                    raise ValueError("Unsupported or unreadable image")
-                result = soften_image(image, self.strength)
-                destination = self.output_dir / f"{source_path.stem}_humanpro.png"
-                if not cv2.imwrite(str(destination), result):
-                    raise OSError("Could not write output")
-                succeeded += 1
-            except (ValueError, OSError, cv2.error):
-                failed += 1
-            self.progress.emit(index, total, source_path.name)
+        total = len(self.files)
+        try:
+            for index, source_path in enumerate(self.files, start=1):
+                if self._cancel_requested:
+                    break
+                self.progress.emit(index - 1, total, source_path.name)
+                try:
+                    image = cv2.imread(str(source_path), cv2.IMREAD_COLOR)
+                    if image is None:
+                        raise ValueError("Unsupported or unreadable image")
+                    mask = prepare_mask(image, masker, segmenter)
+                    result = soften_image(image, self.strength, mask=mask)
+                    destination = self.output_dir / f"{source_path.stem}_humanpro.png"
+                    if not cv2.imwrite(str(destination), result):
+                        raise OSError("Could not write output")
+                    succeeded += 1
+                except (ValueError, OSError, cv2.error, RuntimeError):
+                    failed += 1
+                self.progress.emit(index, total, source_path.name)
+        finally:
+            if masker is not None:
+                masker.close()
         state = "cancelled" if self._cancel_requested else "completed"
         self.finished_ok.emit(succeeded, failed, state)
 
@@ -76,11 +233,17 @@ class HumanProWindow(QMainWindow):
         self.original: np.ndarray | None = None
         self.preview_original: np.ndarray | None = None
         self.preview_result: np.ndarray | None = None
+        self.preview_mask: np.ndarray | None = None
         self.image_path: Path | None = None
         self.show_original = False
         self.batch_files: list[Path] = []
         self.output_dir: Path | None = None
         self.worker: BatchWorker | None = None
+        self.face_masker: FaceMasker | None = None
+        self.segmenter: LiteRTPersonSegmenter | None = None
+        self.model_path = model_directory() / (
+            "selfiesegmentation_mlkit-256x256-2021_01_19-v1215.f16.tflite"
+        )
 
         self.setStyleSheet("""
             QMainWindow, QWidget { background: #252525; color: #e6e6e6; }
@@ -101,14 +264,8 @@ class HumanProWindow(QMainWindow):
             }
         """)
 
-        self.preview = QLabel("Добавьте фотографию")
-        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumSize(640, 480)
-        self.preview.setStyleSheet(
-            "QLabel { background: #171717; color: #888888; border: 1px solid #414141; }"
-        )
-
-        self.status = QLabel("Готово • Локальная обработка")
+        self.preview = ZoomableImageLabel()
+        self.status = QLabel("Готово • локальная обработка • колесо: масштаб • Space + мышь: перемещение")
         self.queue_label = QLabel("Очередь пакетной обработки")
         self.queue = QListWidget()
         self.queue.setMinimumWidth(245)
@@ -118,38 +275,39 @@ class HumanProWindow(QMainWindow):
         self.strength.setValue(35)
         self.strength.valueChanged.connect(self.render)
 
-        self.add_button = QPushButton("Добавить фото")
-        self.add_button.clicked.connect(self.add_batch_files)
-        self.output_button = QPushButton("Папка экспорта")
-        self.output_button.clicked.connect(self.choose_output_dir)
-        self.run_button = QPushButton("Запустить пакет")
-        self.run_button.clicked.connect(self.run_batch)
-        self.run_button.setEnabled(False)
         self.open_button = QPushButton("Открыть")
         self.open_button.clicked.connect(self.open_image)
+        self.add_button = QPushButton("Добавить фото")
+        self.add_button.clicked.connect(self.add_batch_files)
+        self.model_button = QPushButton("Подключить AI-модель")
+        self.model_button.clicked.connect(self.install_model)
         self.compare_button = QPushButton("До / После")
         self.compare_button.clicked.connect(self.toggle_compare)
         self.compare_button.setEnabled(False)
         self.export_button = QPushButton("Экспорт фото")
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
+        self.output_button = QPushButton("Папка экспорта")
+        self.output_button.clicked.connect(self.choose_output_dir)
+        self.run_button = QPushButton("Запустить пакет")
+        self.run_button.clicked.connect(self.run_batch)
+        self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
-        top.addWidget(self.open_button)
-        top.addWidget(self.add_button)
+        for button in (self.open_button, self.add_button, self.model_button):
+            top.addWidget(button)
         top.addStretch(1)
-        top.addWidget(QLabel("Сила эффекта"))
+        top.addWidget(QLabel("Сила ретуши"))
         top.addWidget(self.strength, 1)
         top.addWidget(self.compare_button)
         top.addWidget(self.export_button)
 
-        queue_buttons = QHBoxLayout()
-        queue_buttons.addWidget(self.output_button)
-        queue_buttons.addWidget(self.run_button)
-
         side = QVBoxLayout()
         side.addWidget(self.queue_label)
         side.addWidget(self.queue, 1)
+        queue_buttons = QHBoxLayout()
+        queue_buttons.addWidget(self.output_button)
+        queue_buttons.addWidget(self.run_button)
         side.addLayout(queue_buttons)
 
         center = QHBoxLayout()
@@ -165,6 +323,34 @@ class HumanProWindow(QMainWindow):
         root = QWidget()
         root.setLayout(layout)
         self.setCentralWidget(root)
+        if self.model_path.is_file():
+            self._load_segmenter()
+
+    def _ensure_ai(self) -> None:
+        if self.face_masker is None:
+            self.face_masker = FaceMasker()
+
+    def _load_segmenter(self) -> None:
+        try:
+            self.segmenter = LiteRTPersonSegmenter(self.model_path)
+            self.status.setText("AI-сегментация подключена • LiteRT CPU")
+        except Exception as exc:
+            self.segmenter = None
+            self.status.setText(f"Модель сегментации не загружена: {exc}")
+
+    def install_model(self) -> None:
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "Выберите архив с моделями", "", MODEL_FILTER
+        )
+        if not filename:
+            return
+        try:
+            self.model_path = import_model_archive(Path(filename), model_directory())
+            self._load_segmenter()
+            if self.preview_original is not None:
+                self.render()
+        except (OSError, ValueError, zipfile.BadZipFile) as exc:
+            QMessageBox.warning(self, "HumanPro", f"Не удалось подключить модель: {exc}")
 
     def add_batch_files(self) -> None:
         filenames, _ = QFileDialog.getOpenFileNames(
@@ -198,7 +384,10 @@ class HumanProWindow(QMainWindow):
         if not self.batch_files or self.output_dir is None:
             return
         self._set_busy(True)
-        self.worker = BatchWorker(self.batch_files.copy(), self.output_dir, self.strength.value())
+        model = self.model_path if self.model_path.is_file() else None
+        self.worker = BatchWorker(
+            self.batch_files.copy(), self.output_dir, self.strength.value(), model
+        )
         self.worker.progress.connect(self._batch_progress)
         self.worker.finished_ok.connect(self._batch_finished)
         self.worker.start()
@@ -214,9 +403,14 @@ class HumanProWindow(QMainWindow):
         self._set_busy(False)
 
     def _set_busy(self, busy: bool) -> None:
-        for button in (self.open_button, self.add_button, self.output_button, self.export_button):
+        for button in (
+            self.open_button, self.add_button, self.output_button,
+            self.export_button, self.model_button,
+        ):
             button.setEnabled(not busy)
-        self.run_button.setEnabled(False if busy else bool(self.batch_files) and self.output_dir is not None)
+        self.run_button.setEnabled(
+            not busy and bool(self.batch_files) and self.output_dir is not None
+        )
 
     def open_image(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(self, "Открыть фото", "", RASTER_FILTER)
@@ -224,11 +418,7 @@ class HumanProWindow(QMainWindow):
             return
         image = cv2.imread(filename, cv2.IMREAD_COLOR)
         if image is None:
-            QMessageBox.warning(
-                self, "HumanPro",
-                "Не удалось открыть файл. RAW Nikon NEF и Canon CR2/CR3 "
-                "будут подключены отдельным модулем импорта."
-            )
+            QMessageBox.warning(self, "HumanPro", "Не удалось открыть файл.")
             return
         self.original = np.ascontiguousarray(image)
         self.image_path = Path(filename)
@@ -242,34 +432,41 @@ class HumanProWindow(QMainWindow):
         )
         self.export_button.setEnabled(True)
         self.compare_button.setEnabled(True)
-        self.render()
+        try:
+            self._ensure_ai()
+            self.render()
+        except Exception as exc:
+            QMessageBox.warning(self, "HumanPro", f"Не удалось запустить распознавание лица: {exc}")
+            return
         self.status.setText(
             f"{width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп • "
-            f"{image.nbytes / (1024 ** 2):.0f} МиБ"
+            f"{'LiteRT сегментация' if self.segmenter else 'Face Mesh маска'} • "
+            "колесо: масштаб, Space + мышь: перемещение"
         )
 
     def render(self, *_: object) -> None:
         if self.preview_original is None:
             return
-        self.preview_result = soften_image(self.preview_original, self.strength.value())
+        self._ensure_ai()
+        self.preview_mask = prepare_mask(
+            self.preview_original, self.face_masker, self.segmenter
+        )
+        self.preview_result = soften_image(
+            self.preview_original, self.strength.value(), mask=self.preview_mask
+        )
         self._show(self.preview_original if self.show_original else self.preview_result)
+        if not np.any(self.preview_mask):
+            self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
 
     def _show(self, image: np.ndarray) -> None:
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         h, w, _ = rgb.shape
         qimage = QImage(rgb.data, w, h, int(rgb.strides[0]), QImage.Format.Format_RGB888).copy()
-        pixmap = QPixmap.fromImage(qimage).scaled(
-            self.preview.size(), Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-        self.preview.setPixmap(pixmap)
+        self.preview.set_image(QPixmap.fromImage(qimage))
 
     def resizeEvent(self, event: object) -> None:
         super().resizeEvent(event)
-        if self.preview_original is not None:
-            shown = self.preview_original if self.show_original else self.preview_result
-            if shown is not None:
-                self._show(shown)
+        self.preview.update()
 
     def toggle_compare(self) -> None:
         if self.preview_original is None or self.preview_result is None:
@@ -293,10 +490,12 @@ class HumanProWindow(QMainWindow):
         self.status.setText("Экспорт исходного разрешения…")
         QApplication.processEvents()
         try:
-            result = soften_image(self.original, self.strength.value())
+            self._ensure_ai()
+            mask = prepare_mask(self.original, self.face_masker, self.segmenter)
+            result = soften_image(self.original, self.strength.value(), mask=mask)
             if not cv2.imwrite(filename, result):
                 raise OSError("Не удалось записать файл")
-        except (OSError, ValueError, cv2.error) as exc:
+        except (OSError, ValueError, cv2.error, RuntimeError) as exc:
             QMessageBox.warning(self, "HumanPro", f"Ошибка экспорта: {exc}")
         else:
             self.status.setText(f"Экспортировано: {Path(filename).name}")
@@ -307,6 +506,8 @@ class HumanProWindow(QMainWindow):
         if self.worker is not None and self.worker.isRunning():
             self.worker.cancel()
             self.worker.wait()
+        if self.face_masker is not None:
+            self.face_masker.close()
         event.accept()
 
 
