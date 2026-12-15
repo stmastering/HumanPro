@@ -19,6 +19,25 @@ def test_strength_returns_valid_image():
     assert result.flags.c_contiguous
 
 
+def test_tiled_processing_matches_single_tile_result():
+    image = np.random.default_rng(12).integers(0, 256, (180, 210, 3), dtype=np.uint8)
+    tiled = soften_image(image, 35, tile_size=64)
+    reference = soften_image(image, 35, tile_size=512)
+    assert np.max(np.abs(tiled.astype(np.int16) - reference.astype(np.int16))) <= 1
+
+
+def test_progress_reports_all_tiles():
+    image = np.zeros((130, 140, 3), dtype=np.uint8)
+    updates = []
+    soften_image(image, 20, tile_size=64, progress=lambda done, total: updates.append((done, total)))
+    assert updates[-1] == (9, 9)
+
+
 def test_rejects_invalid_image():
     with pytest.raises(ValueError):
         soften_image(np.zeros((10, 10), dtype=np.uint8), 50)
+
+
+def test_rejects_too_small_tiles():
+    with pytest.raises(ValueError):
+        soften_image(np.zeros((10, 10, 3), dtype=np.uint8), 50, tile_size=32)
