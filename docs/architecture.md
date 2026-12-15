@@ -13,7 +13,7 @@ Independent local-first Windows portrait editor. FaceApp is used only as a publi
 ## MVP vertical slice
 1. Load a still image.
 2. Keep the original immutable in memory.
-3. Produce an adjustable edge-preserving smoothing preview.
+3. Produce an adjustable edge-preserving full-image smoothing preview (baseline only; not skin-selective).
 4. Toggle original/result.
 5. Export the processed image.
 
