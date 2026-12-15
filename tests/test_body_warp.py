@@ -70,3 +70,13 @@ def test_width_frame_changes_only_horizontal_displacement():
     assert narrow_x[50, 65] < 0
     assert np.count_nonzero(expand_y) == 0
     assert np.count_nonzero(narrow_y) == 0
+
+
+def test_push_with_frame_uses_frame_scale_without_undefined_radius():
+    dx, dy = build_displacement((100, 100), [{
+        "type": "push", "frame": [0.30, 0.12, 0.70, 0.92],
+        "strength": 0.2, "direction": [1, 0],
+    }])
+    assert np.isfinite(dx).all() and np.isfinite(dy).all()
+    assert dx[50, 50] > 0
+    assert np.count_nonzero(dy) == 0
