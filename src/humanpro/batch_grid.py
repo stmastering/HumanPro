@@ -127,7 +127,8 @@ class BatchGrid(QListWidget):
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.setSpacing(8)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        # Keep the filmstrip visually clean; horizontal navigation remains available via wheel/trackpad.
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setWordWrap(True)
@@ -138,6 +139,17 @@ class BatchGrid(QListWidget):
             "border-radius:6px;}"
             "QListWidget::item:selected{background:#3a332d;border:1px solid #bd8b5d;}"
         )
+
+    def wheelEvent(self, event) -> None:
+        delta = event.angleDelta().y() or event.angleDelta().x()
+        if delta:
+            step = max(24, self.horizontalScrollBar().singleStep())
+            self.horizontalScrollBar().setValue(
+                self.horizontalScrollBar().value() - int(delta / 120 * step)
+            )
+            event.accept()
+            return
+        super().wheelEvent(event)
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls():
