@@ -613,7 +613,7 @@ class HumanProWindow(QMainWindow):
             dimensions = reader.size()
             width = dimensions.width() if dimensions.isValid() else 1
             height = dimensions.height() if dimensions.isValid() else 1
-            tile = ThumbnailTile(path.name, width, height)
+            tile = ThumbnailTile(str(path), width, height)
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, str(path))
             item.setSizeHint(tile.sizeHint())
