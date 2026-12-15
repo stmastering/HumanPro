@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from humanpro.batch_grid import BatchGrid, ThumbnailTile, ThumbnailWorker
 from humanpro.body_warp import apply_body_warp
-from humanpro.image_ops import blend_masked_preview, overlay_mask_film, soften_image
+from humanpro.image_ops import (blend_masked_preview, overlay_mask_film, retouch_image_tiled, soften_image)
 from humanpro.model_manager import download_asset
 from humanpro.portrait_ai import (
     FaceMasker,
@@ -328,8 +328,7 @@ class BatchWorker(QThread):
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
                     mask = prepare_mask(image, masker, None)
-                    smooth = soften_image(image, 100)
-                    result = blend_masked_preview(image, smooth, mask, self.strength)
+                    result = retouch_image_tiled(image, mask, self.strength)
                     destination = self.output_dir / f"{source_path.stem}_humanpro.png"
                     extension = destination.suffix.lower() or ".png"
                     success, encoded_output = cv2.imencode(extension, result)
@@ -372,10 +371,7 @@ class ExportWorker(QThread):
         try:
             masker = FaceMasker(download_asset("face_landmarker"))
             face_mask = prepare_mask(self.image, masker, None)
-            smooth = soften_image(self.image, 100)
-            result = blend_masked_preview(
-                self.image, smooth, face_mask, self.strength
-            )
+            result = retouch_image_tiled(self.image, face_mask, self.strength)
             if self.body_operations:
                 segmenter = LiteRTPersonSegmenter(
                     download_asset("selfie_segmentation")

@@ -13,7 +13,9 @@ Independent local-first Windows portrait editor. FaceApp is used only as a publi
 ## High-resolution image pipeline (24–45 MP target)
 - Keep the decoded source immutable; do not resize the document for final export.
 - Generate a display proxy with a maximum edge of 1536 px. Interactive controls operate on this proxy.
-- Full-resolution CPU effects run in bounded tiles (currently 1024 px cores) with a context halo.
+- Full-resolution retouch runs in bounded 1024 px tiles with a context halo. The fused tile path filters and blends directly into the output, avoiding a second full-size smoothed image and full-frame float intermediates.
+- Preview analysis and display use a 1024 px maximum-edge proxy; the original-resolution document remains immutable and is used again for export. Face/person masks are generated on the proxy and mapped to original coordinates for final rendering.
+- Compute backend detection supports CPU everywhere and OpenCV CUDA when a CUDA-enabled OpenCV build is installed. The default PyPI OpenCV wheel is generally CPU-only; MediaPipe/LiteRT inference remains on its supported runtime device and falls back safely to CPU. GPU inference is not claimed unless that runtime exposes a validated Windows GPU delegate.
 - Export re-runs the selected parameters against original-resolution pixels.
 - A 45 MP 8-bit BGR source alone occupies about 129 MiB; source, output and codec buffers add to peak RAM.
 - Batch processing is sequential and uses one source/output pair at a time to bound memory.
@@ -91,3 +93,11 @@ The `stmastering/2` branch `work/stable-0.8.0` uses a materially better semantic
 - Exclude unused Matplotlib and tkinter from the frozen executable.
 - Bundle only the two active, pinned MediaPipe runtime models. Duplicate/unused BlazeFace, FSSD and contour models are omitted. Unverified archive weights are not loaded or packaged.
 - ZIP compression is applied after PyInstaller onedir packaging. A future installer can use LZMA/solid compression, but extraction time and antivirus false positives should be measured before changing format.
+
+
+## Compute backend policy
+- The default backend is automatic: use OpenCV CUDA only when the installed OpenCV build exposes a working CUDA device; otherwise use CPU.
+- Users can force CPU or request GPU with a safe CPU fallback. Unsupported GPU operations never prevent export.
+- OpenCV's standard PyPI wheel is not a CUDA build. CUDA acceleration requires a separately built and packaged OpenCV distribution with matching CUDA runtime and driver.
+- Face Landmarker and LiteRT inference use their own runtime/device capabilities; the image-processing backend does not falsely imply that neural inference has moved to GPU.
+- Full-resolution skin retouch uses a fused tiled filter/blend path to reduce peak temporary memory. The original, final output and face mask still occupy memory; disk-backed streaming codecs remain a future optimization.

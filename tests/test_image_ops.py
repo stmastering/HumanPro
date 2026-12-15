@@ -143,3 +143,21 @@ def test_overlay_mask_film_validates_mask_shape():
     image = np.zeros((8, 8, 3), dtype=np.uint8)
     with pytest.raises(ValueError):
         overlay_mask_film(image, np.zeros((4, 4), dtype=np.uint8))
+
+
+def test_tiled_retouch_matches_full_frame_reference():
+    from humanpro.image_ops import blend_masked_preview, retouch_image_tiled
+
+    image = np.random.default_rng(77).integers(0, 256, (180, 210, 3), dtype=np.uint8)
+    mask = np.random.default_rng(78).integers(0, 256, image.shape[:2], dtype=np.uint8)
+    expected = blend_masked_preview(image, soften_image(image, 100), mask, 63)
+    actual = retouch_image_tiled(image, mask, 63, tile_size=64)
+    assert np.max(np.abs(actual.astype(np.int16) - expected.astype(np.int16))) <= 1
+
+
+def test_tiled_retouch_zero_strength_is_identity():
+    from humanpro.image_ops import retouch_image_tiled
+
+    image = np.random.default_rng(79).integers(0, 256, (40, 50, 3), dtype=np.uint8)
+    mask = np.full(image.shape[:2], 255, dtype=np.uint8)
+    assert np.array_equal(retouch_image_tiled(image, mask, 0), image)
