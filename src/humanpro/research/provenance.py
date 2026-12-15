@@ -20,7 +20,7 @@ def _git_commit() -> str:
             ["git", "rev-parse", "HEAD"], cwd=root,
             stderr=subprocess.DEVNULL, text=True,
         ).strip()
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return "unknown"
 
 
