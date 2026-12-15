@@ -16,7 +16,39 @@ HumanPro is an independent Windows desktop portrait editor and research project.
 
 The retouch pipeline now detects facial landmarks locally with MediaPipe Tasks Face Landmarker, constructs a feathered face-region mask, excludes eye and lip regions, and blends the classical OpenCV smoothing only inside that mask. The optional user-supplied LiteRT selfie-segmentation model refines the mask by intersecting it with the person mask. This is face-region smoothing, not semantic skin parsing: it does not yet distinguish skin from eyebrows, facial hair, or every hairline pixel. The supplied model weights are imported locally from the ZIP and are not redistributed in the public repository or Windows installer. Batch jobs run immediately when started; persistent scheduled jobs, pause/resume and cancellation controls remain planned.
 
-## AI model setup\n\nThe Windows installer includes Google's MediaPipe Face Landmarker task model (downloaded from the official model host and SHA-256 verified during the build). Use **Подключить AI-модель** and select the original `models_bundled.zip` supplied with the project. HumanPro extracts only the named selfie-segmentation TFLite model into `%APPDATA%\\HumanPro\\models`, then loads it through Google's LiteRT CPU interpreter. Face detection and landmark extraction work without importing that archive. The other supplied FSSD, BlazeFace, contours and retouch files are not activated yet: their tensor contracts, preprocessing/postprocessing and licensing still require independent validation.\n\nThe installer includes the LiteRT and MediaPipe runtimes, but does not contain user-supplied model weights.\n\n## 24–45 MP photographs
+## AI model setup
+
+**The Windows installer contains no model weights.** On the first explicit AI-model download or first photo analysis, HumanPro downloads two pinned Google MediaPipe assets over HTTPS into `%APPDATA%\\HumanPro\\models`:
+
+- Face Landmarker task model — includes face detection and dense facial landmarks.
+- Selfie Segmenter LiteRT model — person/background mask, intersected with the face mask.
+
+Each asset is checked against a pinned SHA-256 digest and file signature. Downloads use a temporary `.part` file and are atomically moved into the model cache only after verification. Once downloaded, the models work offline. The **Загрузить AI-модели** button performs this work in a background thread.
+
+The supplied `models_bundled.zip` is no longer required. The separate BlazeFace and FSSD files are redundant for the current pipeline; `contours.tfl` is superseded by the dense Face Landmarker output. `retouch.tflite` remains disabled until its original model card, license, input/output tensor contract and intended inpainting behavior are independently verified. These unverified files are not copied into the installer or downloaded by HumanPro.
+
+LiteRT runs locally on the CPU in this stage. Images are not uploaded. See `models/manifest.yaml` for source URLs, licenses, hashes and activation status.
+
+## Run from source (Windows)
+
+```powershell
+py -3.11 -m venv .venv
+.\\.venv\\Scripts\\Activate.ps1
+python -m pip install --upgrade pip
+pip install -e ".[dev]"
+python -m humanpro
+```
+
+## Build
+
+```powershell
+pip install -e ".[build]"
+pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-all cv2 --collect-all PySide6 --collect-all mediapipe --collect-all ai_edge_litert src/humanpro/__main__.py
+```
+
+The executable is written to `dist/HumanPro/HumanPro.exe`. The build does not download or bundle model weights.
+
+## 24–45 MP photographs
 The editor does not downscale the source for final export. It processes the full-resolution image in tiles and displays a reduced preview. A 45 MP decoded 8-bit BGR image is approximately 129 MiB before output and temporary buffers. Ensure sufficient system RAM and free disk space for large TIFF/PNG exports.
 
 ## Nikon and Canon RAW
