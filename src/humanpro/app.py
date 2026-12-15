@@ -524,7 +524,6 @@ class HumanProWindow(QMainWindow):
             control.hide()
 
         top.addWidget(self.run_button)
-        top.addWidget(self.run_button)
 
         center = QHBoxLayout()
         center.addWidget(self.preview, 1)
