@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
-    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from humanpro.batch_grid import BatchGrid, ThumbnailTile, ThumbnailWorker
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import blend_masked_preview, soften_image
 from humanpro.model_manager import ensure_required_models
@@ -269,44 +270,6 @@ class PreviewWorker(QThread):
             if masker is not None:
                 masker.close()
 
-class ModelDownloadWorker(QThread):
-    """Verify model files and execute a real inference pass for each runtime."""
-
-    finished_ok = Signal(str)
-    failed = Signal(str)
-
-    def run(self) -> None:
-        masker = None
-        try:
-            models = ensure_required_models()
-            masker = FaceMasker(models["face_landmarker"])
-            segmenter = LiteRTPersonSegmenter(models["selfie_segmentation"])
-
-            # A deterministic probe exercises the native runtimes without
-            # requiring a user photo or writing anything to disk.
-            probe = np.zeros((128, 128, 3), dtype=np.uint8)
-            face_mask = masker.mask(probe)
-            person_mask = segmenter.predict(probe)
-            if face_mask.shape != probe.shape[:2] or face_mask.dtype != np.uint8:
-                raise RuntimeError("Face Landmarker inference returned an invalid mask")
-            if (
-                person_mask.shape != probe.shape[:2]
-                or not np.isfinite(person_mask).all()
-                or float(person_mask.min()) < 0.0
-                or float(person_mask.max()) > 1.0
-            ):
-                raise RuntimeError("LiteRT inference returned an invalid person mask")
-
-            self.finished_ok.emit(
-                "AI runtime OK • Face Landmarker + LiteRT: реальный inference пройден"
-            )
-        except (OSError, ValueError, RuntimeError, cv2.error) as exc:
-            self.failed.emit(str(exc))
-        finally:
-            if masker is not None:
-                masker.close()
-
-
 class BatchWorker(QThread):
     progress = Signal(int, int, str)
     finished_ok = Signal(int, int, str)
@@ -367,6 +330,7 @@ class HumanProWindow(QMainWindow):
         self.setWindowTitle("HumanPro")
         self.resize(1240, 800)
         self.setMinimumSize(900, 620)
+        self.setAcceptDrops(True)
         self.original: np.ndarray | None = None
         self.preview_original: np.ndarray | None = None
         self.preview_result: np.ndarray | None = None
@@ -384,7 +348,7 @@ class HumanProWindow(QMainWindow):
         self.preview_generation = 0
         self.face_masker: FaceMasker | None = None
         self.segmenter: LiteRTPersonSegmenter | None = None
-        self.model_worker: ModelDownloadWorker | None = None
+        self.thumbnail_workers: list[ThumbnailWorker] = []
 
         self.setStyleSheet("""
             QMainWindow, QWidget { background: #252525; color: #e6e6e6; }
@@ -409,8 +373,11 @@ class HumanProWindow(QMainWindow):
         self.preview.body_frame_changed.connect(self._set_body_frame)
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
         self.queue_label = QLabel("Очередь пакетной обработки")
-        self.queue = QListWidget()
-        self.queue.setMinimumWidth(245)
+        self.queue = BatchGrid()
+        self.queue.setMinimumHeight(176)
+        self.queue.setMaximumHeight(220)
+        self.queue.files_dropped.connect(self._add_batch_paths)
+        self.queue.model().rowsMoved.connect(self._sync_batch_order)
         self.body_toggle = QCheckBox("Режим Reshape тела")
         self.body_toggle.toggled.connect(self._set_body_mode)
         self.body_strength = QSlider(Qt.Orientation.Horizontal)
@@ -442,8 +409,6 @@ class HumanProWindow(QMainWindow):
         self.open_button.clicked.connect(self.open_image)
         self.add_button = QPushButton("Добавить фото")
         self.add_button.clicked.connect(self.add_batch_files)
-        self.model_button = QPushButton("Диагностика AI")
-        self.model_button.clicked.connect(self.install_model)
         self.mask_button = QPushButton("Маска")
         self.mask_button.clicked.connect(self.toggle_mask)
         self.mask_button.setEnabled(False)
@@ -460,7 +425,7 @@ class HumanProWindow(QMainWindow):
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
-        for button in (self.open_button, self.add_button, self.model_button):
+        for button in (self.open_button, self.add_button):
             top.addWidget(button)
         top.addStretch(1)
         top.addWidget(QLabel("Сила ретуши"))
@@ -470,8 +435,6 @@ class HumanProWindow(QMainWindow):
         top.addWidget(self.export_button)
 
         side = QVBoxLayout()
-        side.addWidget(self.queue_label)
-        side.addWidget(self.queue, 1)
         side.addWidget(self.body_toggle)
         side.addWidget(QLabel("Интенсивность"))
         side.addWidget(self.body_strength)
@@ -494,6 +457,12 @@ class HumanProWindow(QMainWindow):
         layout = QVBoxLayout()
         layout.addLayout(top)
         layout.addLayout(center, 1)
+        queue_header = QHBoxLayout()
+        queue_header.addWidget(self.queue_label)
+        queue_header.addStretch(1)
+        queue_header.addWidget(QLabel("Перетаскивайте файлы сюда или меняйте порядок карточек"))
+        layout.addLayout(queue_header)
+        layout.addWidget(self.queue)
         layout.addWidget(self.status)
         root = QWidget()
         root.setLayout(layout)
@@ -546,47 +515,93 @@ class HumanProWindow(QMainWindow):
             self.face_masker = FaceMasker(models["face_landmarker"])
             self.segmenter = LiteRTPersonSegmenter(models["selfie_segmentation"])
 
-    def install_model(self) -> None:
-        if self.model_worker is not None and self.model_worker.isRunning():
-            return
-        self.model_button.setEnabled(False)
-        self.status.setText("Загрузка и проверка AI-моделей…")
-        self.model_worker = ModelDownloadWorker()
-        self.model_worker.finished_ok.connect(self._models_ready)
-        self.model_worker.failed.connect(self._models_failed)
-        self.model_worker.start()
-
-    def _models_ready(self, message: str) -> None:
-        self.model_button.setEnabled(True)
-        self.status.setText(message)
-        if self.original is not None and self.image_path is not None:
-            self._load_image_array(self.image_path, self.original)
-
-    def _models_failed(self, message: str) -> None:
-        self.model_button.setEnabled(True)
-        self.status.setText(f"Не удалось загрузить AI-модели: {message}")
-        QMessageBox.warning(self, "HumanPro", message)
-
     def add_batch_files(self) -> None:
         filenames, _ = QFileDialog.getOpenFileNames(
             self, "Добавить фотографии в пакет", "", RASTER_FILTER
         )
-        if not filenames:
+        if filenames:
+            self._add_batch_paths([Path(filename) for filename in filenames])
+
+    def _add_batch_paths(self, paths: list[Path]) -> None:
+        if self.worker is not None:
             return
-        known = set(self.batch_files)
+        known = {path.resolve() for path in self.batch_files}
         first_new_row = len(self.batch_files)
-        added_any = False
-        for filename in filenames:
-            path = Path(filename)
-            if path not in known:
-                self.batch_files.append(path)
-                self.queue.addItem(path.name)
-                known.add(path)
-                added_any = True
+        added: list[Path] = []
+        supported = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}
+        for path in paths:
+            path = Path(path)
+            if not path.is_file() or path.suffix.lower() not in supported:
+                continue
+            resolved = path.resolve()
+            if resolved in known:
+                continue
+            known.add(resolved)
+            self.batch_files.append(path)
+            added.append(path)
+
+            reader = QImageReader(str(path))
+            dimensions = reader.size()
+            width = dimensions.width() if dimensions.isValid() else 1
+            height = dimensions.height() if dimensions.isValid() else 1
+            tile = ThumbnailTile(path.name, width, height)
+            item = QListWidgetItem()
+            item.setData(Qt.ItemDataRole.UserRole, str(path))
+            item.setSizeHint(tile.sizeHint())
+            self.queue.addItem(item)
+            self.queue.setItemWidget(item, tile)
+
         self.queue_label.setText(f"Очередь пакетной обработки • {len(self.batch_files)} фото")
         self._update_run_state()
-        if added_any:
+        if added:
             self.queue.setCurrentRow(first_new_row)
+            worker = ThumbnailWorker(added)
+            worker.thumbnail_ready.connect(self._thumbnail_ready)
+            worker.finished.connect(self._cleanup_thumbnail_workers)
+            self.thumbnail_workers.append(worker)
+            worker.start()
+
+    def _thumbnail_ready(self, filename: str, image: QImage, width: int, height: int) -> None:
+        for index in range(self.queue.count()):
+            item = self.queue.item(index)
+            if item.data(Qt.ItemDataRole.UserRole) != filename:
+                continue
+            tile = self.queue.itemWidget(item)
+            if isinstance(tile, ThumbnailTile):
+                tile.set_thumbnail(QPixmap.fromImage(image))
+                self.queue.doItemsLayout()
+            break
+
+    def _cleanup_thumbnail_workers(self) -> None:
+        self.thumbnail_workers = [
+            worker for worker in self.thumbnail_workers if worker.isRunning()
+        ]
+
+    def _sync_batch_order(self, *_: object) -> None:
+        self.batch_files = [
+            Path(self.queue.item(index).data(Qt.ItemDataRole.UserRole))
+            for index in range(self.queue.count())
+        ]
+        self.queue_label.setText(f"Очередь пакетной обработки • {len(self.batch_files)} фото")
+        self._update_run_state()
+
+    def dragEnterEvent(self, event: object) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            return
+        super().dragEnterEvent(event)
+
+    def dropEvent(self, event: object) -> None:
+        if event.mimeData().hasUrls():
+            paths = [
+                Path(url.toLocalFile())
+                for url in event.mimeData().urls()
+                if url.isLocalFile() and url.toLocalFile()
+            ]
+            self._add_batch_paths(paths)
+            event.acceptProposedAction()
+            return
+        super().dropEvent(event)
 
     def open_queued_photo(self, row: int) -> None:
         if 0 <= row < len(self.batch_files):
@@ -697,7 +712,7 @@ class HumanProWindow(QMainWindow):
     def _set_busy(self, busy: bool) -> None:
         for button in (
             self.open_button, self.add_button, self.output_button,
-            self.export_button, self.model_button,
+            self.export_button,
         ):
             button.setEnabled(not busy)
         self.run_button.setEnabled(
@@ -708,6 +723,12 @@ class HumanProWindow(QMainWindow):
         filename, _ = QFileDialog.getOpenFileName(self, "Открыть фото", "", RASTER_FILTER)
         if not filename:
             return
+        path = Path(filename)
+        if path in self.batch_files:
+            self.queue.setCurrentRow(self.batch_files.index(path))
+            return
+        self._add_batch_paths([path])
+        return
         try:
             image = cv2.imdecode(np.fromfile(filename, dtype=np.uint8), cv2.IMREAD_COLOR)
         except (OSError, cv2.error):
@@ -811,8 +832,9 @@ class HumanProWindow(QMainWindow):
         for preview_worker in self.preview_workers:
             if preview_worker.isRunning():
                 preview_worker.wait()
-        if self.model_worker is not None and self.model_worker.isRunning():
-            self.model_worker.wait()
+        for worker in self.thumbnail_workers:
+            if worker.isRunning():
+                worker.wait()
         if self.face_masker is not None:
             self.face_masker.close()
         event.accept()
@@ -821,22 +843,6 @@ class HumanProWindow(QMainWindow):
 def main() -> int:
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
-    if len(sys.argv) > 1 and sys.argv[1] == "research":
-        from io import StringIO
-
-        from humanpro.research.cli import main as research_main
-
-        stdout, stderr = StringIO(), StringIO()
-        previous_stdout, previous_stderr = sys.stdout, sys.stderr
-        try:
-            sys.stdout, sys.stderr = stdout, stderr
-            result = research_main(sys.argv[2:])
-        finally:
-            sys.stdout, sys.stderr = previous_stdout, previous_stderr
-        message = stdout.getvalue() + stderr.getvalue()
-        QMessageBox.information(None, "HumanPro • Research", message or f"Exit code: {result}")
-        return result
-
     window = HumanProWindow()
     window.show()
     return app.exec()
