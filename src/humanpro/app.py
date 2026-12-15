@@ -446,7 +446,7 @@ class HumanProWindow(QMainWindow):
         self.preview = ZoomableImageLabel()
         self.preview.body_frame_changed.connect(self._set_body_frame)
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
-        self.queue_label = QLabel("Очередь пакетной обработки")
+        self.queue_label = QLabel("Плёнка фотографий")
         self.queue = BatchGrid()
         self.queue.setMinimumHeight(176)
         self.queue.setMaximumHeight(220)
