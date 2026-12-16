@@ -366,6 +366,22 @@ class ModulatedConv2d(nn.Module):
             demod = torch.rsqrt(weight.pow(2).sum([2, 3, 4]) + 1e-8)
             weight = weight * demod.view(batch, self.out_channel, 1, 1, 1)
 
+        # HumanPro runs one face crop per inference call. Keeping the batch-one
+        # convolution explicit avoids a data-dependent grouped-kernel reshape,
+        # which the legacy ONNX exporter cannot infer.
+        if batch == 1:
+            single_weight = weight[0]
+            if self.upsample:
+                transposed_weight = single_weight.transpose(0, 1)
+                out = F.conv_transpose2d(input, transposed_weight, padding=0, stride=2)
+                out = self.blur(out)
+            elif self.downsample:
+                input = self.blur(input)
+                out = F.conv2d(input, single_weight, padding=0, stride=2)
+            else:
+                out = F.conv2d(input, single_weight, padding=self.padding)
+            return out
+
         weight = weight.view(
             batch * self.out_channel, in_channel, self.kernel_size, self.kernel_size
         )
