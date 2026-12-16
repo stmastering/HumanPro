@@ -828,7 +828,6 @@ class HumanProWindow(QMainWindow):
         self.preview.zoom = 1.0
         self.preview.offset = QPointF(0.0, 0.0)
         self.preview.processed_border = False
-        self.ai_progress.hide()
         self.original = np.ascontiguousarray(image)
         self.image_path = path
         self.show_original = False
@@ -1061,7 +1060,6 @@ class HumanProWindow(QMainWindow):
             return
         self.preview_ai = result
         self._cache_preview_state()
-        self.ai_progress.hide()
         self.preview.processed_border = True
         self.preview.update()
         self.render()
