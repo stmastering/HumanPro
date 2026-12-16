@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from humanpro.model_manager import download_asset
-from humanpro.onnx_runtime import create_session
+from humanpro.onnx_runtime import create_session, run_inference
 
 INPUT_SIZE = 512
 
@@ -88,7 +88,7 @@ class RetouchFormerEngine:
                 cv2.COLOR_BGR2RGB,
             )
             tensor = ((rgb.astype(np.float32) / 127.5) - 1.0).transpose(2, 0, 1)[None]
-            prediction = self.session.run([self.output_name], {self.input_name: tensor})[0]
+            prediction = run_inference(\n                self.session, [self.output_name], {self.input_name: tensor}\n            )[0]
             predicted = np.asarray(prediction, dtype=np.float32)
             if predicted.shape != (1, 3, INPUT_SIZE, INPUT_SIZE):
                 raise RuntimeError(f"Неожиданная форма выхода RetouchFormer: {predicted.shape}")
