@@ -40,6 +40,7 @@ from humanpro.portrait_ai import (
     build_portrait_mask,
 )
 from humanpro.retouchformer import get_retouchformer_engine
+from humanpro.onnx_runtime import runtime_diagnostics
 
 PREVIEW_MAX_EDGE = 1536  # keep interactive preview memory bounded; exports remain full resolution
 
@@ -1166,7 +1167,23 @@ class HumanProWindow(QMainWindow):
         self.preview.processed_border = True
         self.preview.update()
         self.render()
-        self.status.setText("AI • обработка завершена")
+        diagnostics = runtime_diagnostics()
+        providers = sorted({
+            provider
+            for session in diagnostics["sessions"]
+            for provider in str(session["actual"]).split(", ")
+            if provider
+        })
+        provider_label = " + ".join(providers) if providers else "не определён"
+        self.status.setText(f"AI • обработка завершена • ONNX: {provider_label}")
+        self.status.setToolTip(
+            "Доступные провайдеры: "
+            + ", ".join(diagnostics["available_providers"])
+            + "\\nПоследние времена инференса (с): "
+            + ", ".join(map(str, diagnostics["recent_inference_seconds"]))
+            + ("\\nОшибки DirectML: " + "; ".join(diagnostics["fallback_errors"])
+               if diagnostics["fallback_errors"] else "")
+        )
 
     def _ai_preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
