@@ -68,12 +68,13 @@ def test_filmstrip_thumbnail_item_is_inside_horizontal_viewport(qt_app):
     queue.show()
     qt_app.processEvents()
 
-    assert queue.viewMode() == QListView.ViewMode.ListMode
+    assert queue.viewMode() == QListView.ViewMode.IconMode
     assert queue.flow() == QListView.Flow.LeftToRight
     assert queue.isWrapping() is False
     item_rect = queue.visualRect(queue.indexFromItem(item))
     assert queue.viewport().rect().intersects(item_rect)
-    assert item_rect.height() >= tile.height()
+    assert item_rect.height() == 140
+    assert item_rect.width() == 182
     queue.close()
 
 
