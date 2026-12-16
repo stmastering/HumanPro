@@ -368,8 +368,8 @@ class RetouchFormerPreviewWorker(QThread):
             engine = get_retouchformer_engine()
             result = engine.retouch(self.image, self.mask, boxes, strength=1.0)
             self.completed.emit(self.generation, result)
-        except (RuntimeError, OSError, ValueError, ImportError, cv2.error) as exc:
-            self.failed.emit(self.generation, str(exc))
+        except Exception as exc:
+            self.failed.emit(self.generation, f"{type(exc).__name__}: {exc}")
         finally:
             if masker is not None:
                 masker.close()
