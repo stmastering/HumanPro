@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -189,9 +190,9 @@ class FaceMasker:
             vision.FaceLandmarkerOptions(
                 base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
                 running_mode=vision.RunningMode.IMAGE,
-                num_faces=8,
-                min_face_detection_confidence=0.5,
-                min_face_presence_confidence=0.5,
+                num_faces=20,
+                min_face_detection_confidence=0.35,
+                min_face_presence_confidence=0.35,
             )
         )
         self.parser = BiSeNetFaceParser(parsing_model_path)
@@ -218,23 +219,107 @@ class FaceMasker:
         crop = padded[y0 + pad_top:y1 + pad_top, x0 + pad_left:x1 + pad_left]
         return crop, (x0, y0, x1, y1)
 
-    def mask(self, bgr: np.ndarray) -> np.ndarray:
+    @staticmethod
+    def _tile_starts(length: int, tile: int, overlap: float = 0.25) -> list[int]:
+        if length <= tile:
+            return [0]
+        step = max(1, round(tile * (1.0 - overlap)))
+        starts = list(range(0, length - tile + 1, step))
+        if starts[-1] != length - tile:
+            starts.append(length - tile)
+        return starts
+
+    @staticmethod
+    def _landmark_box(landmarks) -> tuple[float, float, float, float]:
+        xs = [point.x for point in landmarks]
+        ys = [point.y for point in landmarks]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    @staticmethod
+    def _box_iou(a: tuple[float, float, float, float],
+                 b: tuple[float, float, float, float]) -> float:
+        left, top = max(a[0], b[0]), max(a[1], b[1])
+        right, bottom = min(a[2], b[2]), min(a[3], b[3])
+        intersection = max(0.0, right - left) * max(0.0, bottom - top)
+        area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
+        area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+        union = area_a + area_b - intersection
+        return intersection / union if union > 0 else 0.0
+
+    def _detect_face_landmarks(self, bgr: np.ndarray) -> list:
         height, width = bgr.shape[:2]
-        scale = min(1.0, 1280.0 / max(width, height))
-        small = (
+        scale = min(1.0, 2048.0 / max(width, height))
+        frame = (
             cv2.resize(bgr, (round(width * scale), round(height * scale)),
                        interpolation=cv2.INTER_AREA)
             if scale < 1.0 else bgr
         )
-        rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
-        result = self._mesh.detect(self._mp.Image(
-            image_format=self._mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)
-        ))
-        if not result.face_landmarks:
+        frame_h, frame_w = frame.shape[:2]
+        candidates = []
+
+        def detect(image: np.ndarray, offset_x: int = 0, offset_y: int = 0,
+                   source_scale: float = 1.0) -> None:
+            rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+            result = self._mesh.detect(self._mp.Image(
+                image_format=self._mp.ImageFormat.SRGB,
+                data=np.ascontiguousarray(rgb),
+            ))
+            for face in result.face_landmarks or []:
+                # Store every detection in the original image's normalized coordinates.
+                mapped = [
+                    SimpleNamespace(
+                        x=(offset_x + point.x * image.shape[1] / source_scale) / frame_w,
+                        y=(offset_y + point.y * image.shape[0] / source_scale) / frame_h,
+                    )
+                    for point in face
+                ]
+                if len(mapped) > 466:
+                    candidates.append(mapped)
+
+        detect(frame)
+        # Overlapping, enlarged tiles recover small faces that are missed in a
+        # full-frame group shot. Detections are mapped back before de-duplication.
+        tile_size = 1024
+        upscale = 1.5
+        for y in self._tile_starts(frame_h, tile_size):
+            for x in self._tile_starts(frame_w, tile_size):
+                tile = frame[y:min(y + tile_size, frame_h),
+                             x:min(x + tile_size, frame_w)]
+                if tile.shape[0] == frame_h and tile.shape[1] == frame_w:
+                    continue
+                enlarged = cv2.resize(
+                    tile, None, fx=upscale, fy=upscale,
+                    interpolation=cv2.INTER_CUBIC,
+                )
+                detect(enlarged, x, y, upscale)
+
+        candidates.sort(
+            key=lambda face: (
+                (self._landmark_box(face)[2] - self._landmark_box(face)[0])
+                * (self._landmark_box(face)[3] - self._landmark_box(face)[1])
+            ),
+            reverse=True,
+        )
+        unique = []
+        boxes = []
+        for face in candidates:
+            box = self._landmark_box(face)
+            if any(self._box_iou(box, kept) >= 0.35 for kept in boxes):
+                continue
+            unique.append(face)
+            boxes.append(box)
+            if len(unique) >= 20:
+                break
+        return unique
+
+    def mask(self, bgr: np.ndarray) -> np.ndarray:
+        height, width = bgr.shape[:2]
+        faces = self._detect_face_landmarks(bgr)
+        if not faces:
             return np.zeros((height, width), dtype=np.uint8)
 
         mask = np.zeros((height, width), dtype=np.float32)
-        for landmarks in result.face_landmarks:
+        for landmarks in faces:
             # Convert reduced-preview landmarks back to original coordinates.
             crop, (x0, y0, x1, y1) = self._face_crop(bgr, landmarks)
             labels = self.parser.predict_labels(crop)
