@@ -34,13 +34,13 @@ from humanpro.batch_grid import (
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import blend_masked_preview
 from humanpro.model_manager import download_asset
+from humanpro.onnx_runtime import runtime_diagnostics
 from humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
     build_portrait_mask,
 )
 from humanpro.retouchformer import get_retouchformer_engine
-from humanpro.onnx_runtime import runtime_diagnostics
 
 PREVIEW_MAX_EDGE = 1536  # keep interactive preview memory bounded; exports remain full resolution
 
@@ -1144,9 +1144,12 @@ class HumanProWindow(QMainWindow):
         if self.pending_preview is not None:
             self._cleanup_preview_workers()
             return
-        if pending_generation == self.preview_generation:
-            if self.preview_mask is not None and self.preview_ai is None:
-                self._toggle_ai(True)
+        if (
+            pending_generation == self.preview_generation
+            and self.preview_mask is not None
+            and self.preview_ai is None
+        ):
+            self._toggle_ai(True)
 
     def _ai_progress_update(self, generation: int, value: int, maximum: int) -> None:
         if generation != self.preview_generation:
