@@ -427,6 +427,7 @@ class HumanProWindow(QMainWindow):
         self.thumbnail_workers: list[ThumbnailWorker] = []
         self.preview_cache: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray | None]] = {}
         self.current_preview_cache_key: str | None = None
+        self.batch_active_filename: str | None = None
 
         self.setStyleSheet("""
             QMainWindow, QWidget { background: #252525; color: #e6e6e6; }
@@ -834,12 +835,18 @@ class HumanProWindow(QMainWindow):
         self.worker.start()
 
     def _batch_progress(self, done: int, total: int, filename: str) -> None:
-        percent = round(done / total * 100) if total else 0
+        # BatchWorker emits twice for each file: 0% when it starts and 100%
+        # when it finishes. Keep the indicator local to that photo.
+        if filename != self.batch_active_filename:
+            self.batch_active_filename = filename
+            percent = 0
+        else:
+            percent = 100
         for row in range(self.queue.count()):
             item = self.queue.item(row)
             tile = self.queue.itemWidget(item)
             if isinstance(tile, ThumbnailTile) and Path(tile.filename).name == filename:
-                tile.set_progress(percent, f"Обработка {done}/{total}")
+                tile.set_progress(percent, f"Обработка • {percent}%")
                 break
         self.status.setText(f"Пакетная обработка: {done}/{total} • {filename}")
 
