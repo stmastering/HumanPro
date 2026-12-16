@@ -6,7 +6,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
-from humanpro.model_manager import download_asset
+from humanpro.model_manager import download_asset\nfrom humanpro.onnx_runtime import create_session
 
 INPUT_SIZE = 512
 
@@ -20,24 +20,10 @@ class RetouchFormerEngine:
         except ImportError as exc:
             raise RuntimeError("Для Retouch-AI требуется ONNX Runtime.") from exc
 
-        self.providers = ["CPUExecutionProvider"]
+        self.providers: list[str] = ["CPUExecutionProvider"]
         if session is None:
             model_path = download_asset("retouchformer")
-            available = ort.get_available_providers()
-            preferred = []
-            if device in ("dml", "directml", "gpu") and "DmlExecutionProvider" in available:
-                preferred.append("DmlExecutionProvider")
-            if "CPUExecutionProvider" in available:
-                preferred.append("CPUExecutionProvider")
-            if not preferred:
-                preferred = [p for p in ("DmlExecutionProvider", "CPUExecutionProvider") if p in available]
-            if not preferred:
-                raise RuntimeError("Не найден совместимый ONNX Runtime execution provider.")
-            options = ort.SessionOptions()
-            options.intra_op_num_threads = 4
-            options.inter_op_num_threads = 1
-            options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            session = ort.InferenceSession(str(model_path), sess_options=options, providers=preferred)
+            session = create_session(ort, model_path, prefer_gpu=device not in ("cpu",))
             self.providers = session.get_providers()
         self.session = session
         inputs, outputs = self.session.get_inputs(), self.session.get_outputs()
