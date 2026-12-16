@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from PySide6.QtCore import QSize, Qt, QThread, Signal
-from PySide6.QtGui import QImage, QImageReader, QPixmap
+from PySide6.QtGui import QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QLabel,
@@ -136,14 +136,16 @@ class BatchGrid(QListWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        # Fixed icon cells keep thumbnail cards aligned in a horizontal filmstrip.
-        self.setViewMode(QListView.ViewMode.IconMode)
+        # ListMode + LeftToRight lays out item widgets by their real size hints.
+        # IconMode's grid was taller than the QListWidget viewport and clipped
+        # the entire thumbnail row in the compact filmstrip.
+        self.setViewMode(QListView.ViewMode.ListMode)
         self.setFlow(QListView.Flow.LeftToRight)
         self.setWrapping(False)
         self.setResizeMode(QListView.ResizeMode.Fixed)
         self.setMovement(QListView.Movement.Static)
-        self.setUniformItemSizes(True)
-        self.setGridSize(QSize(182, 140))
+        self.setUniformItemSizes(False)
+        self.setGridSize(QSize())
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
@@ -156,7 +158,6 @@ class BatchGrid(QListWidget):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setWordWrap(False)
-        self.setIconSize(QSize(1, 1))
         self.setStyleSheet(
             "QListWidget{background:#17191d;border:1px solid #353a42;"
             "border-radius:8px;padding:6px;}"
