@@ -80,7 +80,7 @@ class ZoomableImageLabel(QLabel):
     body_frame_changed = Signal(float, float)
 
     def __init__(self) -> None:
-        super().__init__("УМНАЯ РЕТУШЬ\n\nПросто перетащи фотографию или добавь в папку.")
+        super().__init__("")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMinimumSize(640, 480)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -281,8 +281,7 @@ class PreviewWorker(QThread):
                 return
             # Face retouch is rendered first and does not wait for the body model.
             mask = prepare_mask(self.image, masker, None)
-            smooth = soften_image(self.image, 100)
-            self.completed.emit(self.generation, mask, None, smooth)
+            self.completed.emit(self.generation, mask, None, None)
             if self._cancel_requested:
                 return
             try:
@@ -548,10 +547,11 @@ class HumanProWindow(QMainWindow):
         self.preview_timer.timeout.connect(self.render)
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
-        self.strength.setValue(35)
+        self.strength.setValue(70)
         self.strength.valueChanged.connect(self._schedule_render)
-        self.ai_toggle = QPushButton("AI")
+        self.ai_toggle = QPushButton("AI-ретушь")
         self.ai_toggle.setCheckable(True)
+        self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
         self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
         self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
@@ -559,10 +559,6 @@ class HumanProWindow(QMainWindow):
 
         self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
-        self.mask_button = QPushButton("Маска")
-        self.mask_button.clicked.connect(self.toggle_mask)
-        self.mask_button.setCheckable(True)
-        self.mask_button.setEnabled(False)
         self.compare_button = QPushButton("До / После")
         self.compare_button.clicked.connect(self.toggle_compare)
         self.compare_button.setCheckable(True)
@@ -580,9 +576,8 @@ class HumanProWindow(QMainWindow):
             top.addWidget(button)
         top.addStretch(1)
         top.addWidget(self.ai_toggle)
-        top.addWidget(QLabel("Сила ретуши"))
+        top.addWidget(QLabel("Степень ретуши"))
         top.addWidget(self.strength, 1)
-        top.addWidget(self.mask_button)
         top.addWidget(self.compare_button)
         top.addWidget(self.export_button)
 
@@ -737,8 +732,6 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.setChecked(False)
         self.ai_toggle.setEnabled(False)
         self.ai_toggle.blockSignals(False)
-        self.mask_button.setChecked(False)
-        self.mask_button.setEnabled(False)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
         self.export_button.setEnabled(False)
