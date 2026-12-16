@@ -12,9 +12,9 @@ _MODEL_LOCK = Lock()
 
 ASSETS = {
     "retouchformer": {
-        "filename": "gen_best.pth",
-        "url": "https://huggingface.co/Davidscut/RetouchFormer/resolve/main/gen_best.pth",
-        "sha256": "b377844b8109cbc936274e34e07db38624d8d84cbb7e6becfdbcea98f4c27805",
+        "filename": "retouchformer.onnx",
+        "url": "https://github.com/stmastering/HumanPro/releases/download/retouchformer-onnx-v1/retouchformer.onnx",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
         "max_bytes": 800 * 1024 * 1024,
         "signature": b"",
     },
