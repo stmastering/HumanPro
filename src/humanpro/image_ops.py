@@ -128,7 +128,7 @@ def blend_masked_preview(
         raise ValueError("original and smoothed must be matching uint8 BGR images")
     if mask.dtype != np.uint8 or mask.shape != original.shape[:2]:
         raise ValueError("mask must be a uint8 array matching the image")
-    amount = float(np.clip(strength, 0, 100)) / 100.0
+    amount = min(1.0, float(np.clip(strength, 0, 100)) / 100.0 * 1.08)
     alpha = (mask.astype(np.float32) / 255.0 * amount)[..., None]
     blended = (
         original.astype(np.float32) * (1.0 - alpha)
