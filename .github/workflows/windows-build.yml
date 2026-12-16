@@ -6,6 +6,8 @@ permissions:
 on:
   push:
     branches: [main, work/portrait-mask-filmstrip, feature/group-photo-face-detection, feature/retouchformer-integration, feature/retouchformer-onnx-onefile, feature/retouchformer-onnx-runtime]
+  pull_request:
+    branches: [feature/retouchformer-onnx-onefile]
   workflow_dispatch:
 
 concurrency:
@@ -57,6 +59,7 @@ jobs:
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/yakhyo/face-parsing/main/LICENSE" -OutFile LICENSE-BISENET-MIT.txt
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE" -OutFile LICENSE-ONNXRUNTIME-MIT.txt
       - name: Publish versioned ONNX model and checksum
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
@@ -69,6 +72,7 @@ jobs:
           gh release upload retouchformer-onnx-v1 $model build_models/retouchformer.onnx.sha256 --repo $env:GITHUB_REPOSITORY --clobber
           if ($LASTEXITCODE -ne 0) { throw "Failed to publish RetouchFormer ONNX release assets" }
       - name: Upload standalone RetouchFormer ONNX model
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: RetouchFormer-ONNX
