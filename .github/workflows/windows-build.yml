@@ -46,7 +46,7 @@ jobs:
       - name: Verify RetouchFormer checkpoint and run real inference
         run: |
           python -c "import numpy as np; from humanpro.retouchformer import RetouchFormerEngine; engine=RetouchFormerEngine(device='cpu'); image=np.full((640,640,3), 180, dtype=np.uint8); mask=np.zeros((640,640), dtype=np.uint8); mask[120:520,120:520]=255; result=engine.retouch(image, mask, [(180,150,460,470)], 0.5); assert result.shape == image.shape and result.dtype == np.uint8 and np.any(result != image); print('RetouchFormer checkpoint loaded and real inference passed on CPU')"
-      - name: Prepare third-party licenses
+      - name: Export RetouchFormer to ONNX and verify numerical parity\n        run: python tools/export_retouchformer_onnx.py --checkpoint build_models/gen_best.pth --output build_models/retouchformer.onnx\n      - name: Prepare third-party licenses
         shell: pwsh
         run: |
           Invoke-WebRequest -Uri "https://www.apache.org/licenses/LICENSE-2.0.txt" -OutFile LICENSE-APACHE-2.0.txt
