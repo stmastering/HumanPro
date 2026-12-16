@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from threading import RLock
 
-
 # DirectML does not support concurrent Run calls on the same session.
 # Serialize all ONNX inference in this process to avoid overlapping GPU work.
 _INFERENCE_LOCK = RLock()
