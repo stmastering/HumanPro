@@ -268,7 +268,9 @@ class PreviewWorker(QThread):
         masker = None
         segmenter = None
         try:
-            masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
+            masker = FaceMasker(
+                download_asset("face_landmarker"), download_asset("face_parsing")
+            )
             if self._cancel_requested:
                 return
             # Face retouch is rendered first and does not wait for the body model.
