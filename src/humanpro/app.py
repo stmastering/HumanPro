@@ -425,6 +425,8 @@ class HumanProWindow(QMainWindow):
         self.preview_generation = 0
         self.export_worker: ExportWorker | None = None
         self.thumbnail_workers: list[ThumbnailWorker] = []
+        self.preview_cache: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray | None]] = {}
+        self.current_preview_cache_key: str | None = None
 
         self.setStyleSheet("""
             QMainWindow, QWidget { background: #252525; color: #e6e6e6; }
@@ -706,6 +708,11 @@ class HumanProWindow(QMainWindow):
                 return
             self._load_image_array(path, image)
 
+    @staticmethod
+    def _preview_cache_key(path: Path) -> str:
+        stat = path.stat()
+        return f"{path.resolve()}|{stat.st_mtime_ns}|{stat.st_size}"
+
     def _load_image_array(self, path: Path, image: np.ndarray) -> None:
         self.preview.zoom = 1.0
         self.preview.offset = QPointF(0.0, 0.0)
@@ -720,6 +727,7 @@ class HumanProWindow(QMainWindow):
             if scale < 1.0 else image.copy()
         )
         self._show(self.preview_original)
+        self.current_preview_cache_key = self._preview_cache_key(path)
         self.preview_mask = None
         self.preview_person_mask = None
         self.body_toggle.setChecked(False)
@@ -733,6 +741,15 @@ class HumanProWindow(QMainWindow):
         self.export_button.setEnabled(True)
         self.compare_button.setEnabled(False)
         self.mask_button.setEnabled(False)
+        cached = self.preview_cache.get(self.current_preview_cache_key)
+        if cached is not None:
+            self.preview_mask, self.preview_smooth, self.preview_person_mask = cached
+            self.compare_button.setEnabled(True)
+            self.mask_button.setEnabled(True)
+            self.body_toggle.setEnabled(self.preview_person_mask is not None)
+            self.render()
+            self.status.setText(f"Ретушь восстановлена из кэша • {path.name}")
+            return
         for worker in self.preview_workers:
             worker.cancel()
         self.preview_generation += 1
@@ -755,6 +772,10 @@ class HumanProWindow(QMainWindow):
         self.preview_mask = mask
         self.preview_person_mask = person_mask
         self.preview_smooth = smooth
+        if self.current_preview_cache_key is not None:
+            self.preview_cache[self.current_preview_cache_key] = (mask.copy(), smooth.copy(), None)
+            while len(self.preview_cache) > 12:
+                self.preview_cache.pop(next(iter(self.preview_cache)))
         self.body_toggle.setEnabled(person_mask is not None)
         self.compare_button.setEnabled(True)
         self.mask_button.setEnabled(True)
@@ -770,6 +791,9 @@ class HumanProWindow(QMainWindow):
         if generation != self.preview_generation:
             return
         self.preview_person_mask = person_mask
+        if self.current_preview_cache_key is not None and self.current_preview_cache_key in self.preview_cache:
+            cached_mask, cached_smooth, _ = self.preview_cache[self.current_preview_cache_key]
+            self.preview_cache[self.current_preview_cache_key] = (cached_mask, cached_smooth, person_mask.copy())
         self.body_toggle.setEnabled(True)
         self.status.setText(f"Готово • {self.image_path.name if self.image_path else ''}")
 
@@ -810,6 +834,13 @@ class HumanProWindow(QMainWindow):
         self.worker.start()
 
     def _batch_progress(self, done: int, total: int, filename: str) -> None:
+        percent = round(done / total * 100) if total else 0
+        for row in range(self.queue.count()):
+            item = self.queue.item(row)
+            tile = self.queue.itemWidget(item)
+            if isinstance(tile, ThumbnailTile) and Path(tile.filename).name == filename:
+                tile.set_progress(percent, f"Обработка {done}/{total}")
+                break
         self.status.setText(f"Пакетная обработка: {done}/{total} • {filename}")
 
     def _batch_finished(self, succeeded: int, failed: int, state: str) -> None:
