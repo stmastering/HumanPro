@@ -7,7 +7,6 @@ import random
 import functools
 import operator
 import itertools
-from turtle import up
 
 import torch
 from torch import nn
