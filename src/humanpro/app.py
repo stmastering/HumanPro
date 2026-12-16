@@ -250,7 +250,7 @@ class ZoomableImageLabel(QLabel):
         super().leaveEvent(event)
 
 class PreviewWorker(QThread):
-    completed = Signal(int, object, object, object)
+    completed = Signal(int, object, object)
     body_mask_ready = Signal(int, object)
     body_mask_failed = Signal(int, str)
     failed = Signal(int, str)
@@ -266,34 +266,22 @@ class PreviewWorker(QThread):
 
     def run(self) -> None:
         masker = None
-        segmenter = None
         try:
             masker = FaceMasker(
                 download_asset("face_landmarker"), download_asset("face_parsing")
             )
             if self._cancel_requested:
                 return
-            # Face retouch is rendered first and does not wait for the body model.
-            mask = prepare_mask(self.image, masker, None)
-            self.completed.emit(self.generation, mask, None, None)
-            if self._cancel_requested:
-                return
-            try:
-                segmenter = LiteRTPersonSegmenter(
-                    download_asset("selfie_segmentation")
-                )
-                person_mask = prepare_person_mask(self.image, segmenter)
-                if not self._cancel_requested:
-                    self.body_mask_ready.emit(self.generation, person_mask)
-            except (RuntimeError, OSError, ValueError, cv2.error) as exc:
-                self.body_mask_failed.emit(self.generation, str(exc))
+            # Body segmentation is an optional hidden feature. Do not load its
+            # second neural runtime for ordinary face-retouch previews.
+            mask, boxes = masker.mask_and_boxes(self.image)
+            if not self._cancel_requested:
+                self.completed.emit(self.generation, mask, boxes)
         except (RuntimeError, OSError, ValueError, cv2.error) as exc:
             self.failed.emit(self.generation, str(exc))
         finally:
             if masker is not None:
                 masker.close()
-            if segmenter is not None:
-                segmenter.close()
 
 class BatchWorker(QThread):
     progress = Signal(int, int, str)
@@ -336,9 +324,8 @@ class BatchWorker(QThread):
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
                     self.photo_progress.emit(str(source_path), 8, "Поиск лиц")
-                    mask = prepare_mask(image, masker, None)
+                    mask, boxes = masker.mask_and_boxes(image)
                     self.photo_progress.emit(str(source_path), 28, "Анализ кожи")
-                    boxes = masker.face_boxes(image)
                     if not boxes:
                         raise RuntimeError("Лица не обнаружены")
                     self.photo_progress.emit(str(source_path), 35, f"Найдено лиц: {len(boxes)}")
@@ -376,36 +363,32 @@ class RetouchFormerPreviewWorker(QThread):
     completed = Signal(int, object)
     failed = Signal(int, str)
 
-    def __init__(self, image: np.ndarray, mask: np.ndarray, generation: int) -> None:
+    def __init__(
+        self, image: np.ndarray, mask: np.ndarray,
+        boxes: list[tuple[float, float, float, float]], generation: int,
+    ) -> None:
         super().__init__()
         self.image = image
         self.mask = mask
+        self.boxes = boxes
         self.generation = generation
 
     def run(self) -> None:
-        masker = None
         try:
-            self.progress.emit(self.generation, 5, 100)
-            masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
-            boxes = masker.face_boxes(self.image)
-            if not boxes:
+            if not self.boxes:
                 raise RuntimeError("Retouch-AI: лица не обнаружены.")
             self.progress.emit(self.generation, 25, 100)
             engine = get_retouchformer_engine()
-            self.progress.emit(self.generation, 30, 100)
             result = engine.retouch(
-                self.image, self.mask, boxes, strength=1.0,
+                self.image, self.mask, self.boxes, strength=1.0,
                 progress=lambda done, count: self.progress.emit(
-                    self.generation, 30 + round(65 * done / count), 100
+                    self.generation, 25 + round(70 * done / count), 100
                 ),
             )
             self.progress.emit(self.generation, 100, 100)
             self.completed.emit(self.generation, result)
         except Exception as exc:  # noqa: BLE001 - report model/runtime failures to the UI
             self.failed.emit(self.generation, f"{type(exc).__name__}: {exc}")
-        finally:
-            if masker is not None:
-                masker.close()
 
 
 class ExportWorker(QThread):
@@ -432,8 +415,7 @@ class ExportWorker(QThread):
         segmenter = None
         try:
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
-            face_mask = prepare_mask(self.image, masker, None)
-            boxes = masker.face_boxes(self.image)
+            face_mask, boxes = masker.mask_and_boxes(self.image)
             if not boxes:
                 raise RuntimeError("Лица не обнаружены")
             result = get_retouchformer_engine().retouch(
@@ -475,12 +457,13 @@ class HumanProWindow(QMainWindow):
         self.preview_original: np.ndarray | None = None
         self.preview_result: np.ndarray | None = None
         self.preview_mask: np.ndarray | None = None
+        self.preview_boxes: list[tuple[float, float, float, float]] = []
         self.preview_person_mask: np.ndarray | None = None
         self.preview_smooth: np.ndarray | None = None
         self.preview_ai: np.ndarray | None = None
         self.ai_worker: RetouchFormerPreviewWorker | None = None
         self.pending_ai_generation: int | None = None
-        self.preview_cache: dict[str, tuple[np.ndarray, np.ndarray | None, np.ndarray | None]] = {}
+        self.preview_cache: dict[str, tuple[np.ndarray, np.ndarray | None, np.ndarray | None, list]] = {}
         self.current_preview_cache_key: str | None = None
         self.body_operations: list[dict[str, object]] = []
         self.image_path: Path | None = None
@@ -727,6 +710,7 @@ class HumanProWindow(QMainWindow):
         self.preview_original = None
         self.preview_result = None
         self.preview_mask = None
+        self.preview_boxes = []
         self.preview_person_mask = None
         self.preview_smooth = None
         self.preview_ai = None
@@ -816,11 +800,12 @@ class HumanProWindow(QMainWindow):
         if key is None or self.preview_mask is None:
             return
         self.preview_cache[key] = (
-            self.preview_mask.copy(),
-            self.preview_ai.copy() if self.preview_ai is not None else None,
-            self.preview_person_mask.copy() if self.preview_person_mask is not None else None,
+            self.preview_mask,
+            self.preview_ai,
+            self.preview_person_mask,
+            list(self.preview_boxes),
         )
-        while len(self.preview_cache) > 8:
+        while len(self.preview_cache) > 2:
             self.preview_cache.pop(next(iter(self.preview_cache)))
 
     def _load_image_array(self, path: Path, image: np.ndarray) -> None:
@@ -835,10 +820,11 @@ class HumanProWindow(QMainWindow):
         self.preview_original = (
             cv2.resize(image, (round(width * scale), round(height * scale)),
                        interpolation=cv2.INTER_AREA)
-            if scale < 1.0 else image.copy()
+            if scale < 1.0 else self.original
         )
         self._show(self.preview_original)
         self.preview_mask = None
+        self.preview_boxes = []
         self.preview_person_mask = None
         self.body_toggle.setChecked(False)
         self.body_toggle.setEnabled(False)
@@ -867,10 +853,11 @@ class HumanProWindow(QMainWindow):
 
         cached = self.preview_cache.get(self.current_preview_cache_key)
         if cached is not None:
-            mask, ai_result, person_mask = cached
-            self.preview_mask = mask.copy()
-            self.preview_ai = ai_result.copy() if ai_result is not None else None
-            self.preview_person_mask = person_mask.copy() if person_mask is not None else None
+            mask, ai_result, person_mask, boxes = cached
+            self.preview_mask = mask
+            self.preview_ai = ai_result
+            self.preview_boxes = list(boxes)
+            self.preview_person_mask = person_mask
             self.queue.set_photo_progress(
                 str(path), 100 if ai_result is not None else -1,
                 "Готово" if ai_result is not None else "",
@@ -891,7 +878,7 @@ class HumanProWindow(QMainWindow):
         self.status.setText(
             f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
         )
-        self.preview_worker = PreviewWorker(self.preview_original.copy(), generation)
+        self.preview_worker = PreviewWorker(self.preview_original, generation)
         self.preview_workers.append(self.preview_worker)
         self.preview_worker.completed.connect(self._preview_ready)
         self.preview_worker.body_mask_ready.connect(self._body_mask_ready)
@@ -900,22 +887,23 @@ class HumanProWindow(QMainWindow):
         self.preview_worker.finished.connect(self._cleanup_preview_workers)
         self.preview_worker.start()
 
-    def _preview_ready(self, generation: int, mask: np.ndarray, person_mask: np.ndarray | None, _unused: np.ndarray | None) -> None:
+    def _preview_ready(
+        self, generation: int, mask: np.ndarray,
+        boxes: list[tuple[float, float, float, float]],
+    ) -> None:
         if generation != self.preview_generation:
             return
         self.preview_mask = mask
-        self.preview_person_mask = person_mask
+        self.preview_boxes = boxes
+        self.preview_person_mask = None
         self._cache_preview_state()
         self.ai_toggle.setEnabled(bool(np.any(mask)))
-        self.body_toggle.setEnabled(person_mask is not None)
+        self.body_toggle.setEnabled(False)
         self.compare_button.setEnabled(True)
         if np.any(mask):
             self.ai_toggle.setChecked(True)
             self._toggle_ai(True)
-            if person_mask is None:
-                self.status.setText("AI-ретушь запускается • загружается сегментация тела…")
-            else:
-                self.status.setText(f"AI-ретушь • {self.image_path.name if self.image_path else ''}")
+            self.status.setText("AI-ретушь запускается…")
         else:
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
 
@@ -1029,7 +1017,7 @@ class HumanProWindow(QMainWindow):
         if self.image_path is not None:
             self.queue.set_photo_progress(str(self.image_path), 0, "AI-ретушь")
         self.ai_worker = RetouchFormerPreviewWorker(
-            self.preview_original.copy(), self.preview_mask.copy(), self.preview_generation
+            self.preview_original, self.preview_mask, self.preview_boxes, self.preview_generation
         )
         self.ai_worker.progress.connect(self._ai_progress_update)
         self.ai_worker.completed.connect(self._ai_preview_ready)

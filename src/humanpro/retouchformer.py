@@ -76,14 +76,24 @@ class RetouchFormerEngine:
         if amount <= 0.0 or not face_boxes:
             return bgr.copy()
 
-        result = bgr.astype(np.float32).copy()
+        # Keep the full-resolution destination in uint8. A full-frame float32
+        # copy triples image storage and is unnecessary: blend only each face ROI.
+        result = bgr.copy()
         height, width = bgr.shape[:2]
         for face_index, box in enumerate(face_boxes, start=1):
             x0, y0, x1, y1 = self._square_box(box, width, height)
-            pad_l, pad_t = max(0, -x0), max(0, -y0)
-            pad_r, pad_b = max(0, x1 - width), max(0, y1 - height)
-            padded = cv2.copyMakeBorder(bgr, pad_t, pad_b, pad_l, pad_r, cv2.BORDER_REPLICATE)
-            crop = padded[y0 + pad_t:y1 + pad_t, x0 + pad_l:x1 + pad_l]
+            dst_x0, dst_y0 = max(0, x0), max(0, y0)
+            dst_x1, dst_y1 = min(width, x1), min(height, y1)
+            if dst_x1 <= dst_x0 or dst_y1 <= dst_y0:
+                continue
+            pad_l, pad_t = dst_x0 - x0, dst_y0 - y0
+            pad_r, pad_b = x1 - dst_x1, y1 - dst_y1
+            # Pad only the face crop, never the entire source photograph.
+            crop = bgr[dst_y0:dst_y1, dst_x0:dst_x1]
+            if any((pad_l, pad_t, pad_r, pad_b)):
+                crop = cv2.copyMakeBorder(
+                    crop, pad_t, pad_b, pad_l, pad_r, cv2.BORDER_REPLICATE
+                )
             if crop.size == 0:
                 continue
             rgb = cv2.cvtColor(
@@ -102,22 +112,21 @@ class RetouchFormerEngine:
                 cv2.COLOR_RGB2BGR,
             )
 
-            dst_x0, dst_y0 = max(0, x0), max(0, y0)
-            dst_x1, dst_y1 = min(width, x1), min(height, y1)
-            if dst_x1 <= dst_x0 or dst_y1 <= dst_y0:
-                continue
-            src_x0, src_y0 = dst_x0 - x0, dst_y0 - y0
+            src_x0, src_y0 = pad_l, pad_t
             src_x1, src_y1 = src_x0 + dst_x1 - dst_x0, src_y0 + dst_y1 - dst_y0
             alpha = face_mask[dst_y0:dst_y1, dst_x0:dst_x1].astype(np.float32) / 255.0
             alpha = cv2.GaussianBlur(alpha, (0, 0), sigmaX=1.2)
             alpha = np.clip(alpha * amount, 0.0, 1.0)[..., None]
-            original = result[dst_y0:dst_y1, dst_x0:dst_x1]
+            original = result[dst_y0:dst_y1, dst_x0:dst_x1].astype(np.float32)
             generated = predicted[src_y0:src_y1, src_x0:src_x1].astype(np.float32)
-            result[dst_y0:dst_y1, dst_x0:dst_x1] = original * (1.0 - alpha) + generated * alpha
+            blended = original * (1.0 - alpha) + generated * alpha
+            result[dst_y0:dst_y1, dst_x0:dst_x1] = np.clip(
+                np.rint(blended), 0, 255
+            ).astype(np.uint8)
             if progress is not None:
                 progress(face_index, len(face_boxes))
 
-        return np.clip(result, 0, 255).astype(np.uint8)
+        return result
 
 
 @lru_cache(maxsize=1)
