@@ -8,13 +8,14 @@ import pytest
 from humanpro.model_manager import ASSETS, _expected_sha256, _is_valid, asset_path, sha256_file
 
 
-def test_asset_paths_are_per_user_and_have_pinned_hashes(tmp_path: Path) -> None:
+def test_asset_paths_are_per_user_and_hashes_are_configured(tmp_path: Path) -> None:
     path = asset_path("selfie_segmentation", tmp_path)
     assert path == tmp_path / "selfie_segmenter.tflite"
     assert len(ASSETS["selfie_segmentation"]["sha256"]) == 64
     assert len(ASSETS["face_landmarker"]["sha256"]) == 64
     assert len(ASSETS["face_parsing"]["sha256"]) == 64
-    assert len(ASSETS["retouchformer"]["sha256"]) == 64
+    assert ASSETS["retouchformer"]["sha256"] == "0" * 64
+    assert ASSETS["retouchformer"]["sha256_url"].endswith("retouchformer.onnx.sha256")
     assert ASSETS["retouchformer"]["max_bytes"] >= 690_249_970
     assert asset_path("face_parsing", tmp_path) == tmp_path / "resnet18_v2.onnx"
     assert asset_path("retouchformer", tmp_path) == tmp_path / "retouchformer.onnx"
@@ -85,7 +86,7 @@ def test_cached_retouchformer_checksum_is_available_offline(
         "sha256_url": "https://example.invalid/retouchformer.onnx.sha256",
     }
     (tmp_path / "retouchformer.onnx.sha256").write_text(
-        f"{digest}  retouchformer.onnx\\n", encoding="ascii"
+        f"{digest}  retouchformer.onnx\n", encoding="ascii"
     )
 
     def fail_if_network_is_used(*_args: object, **_kwargs: object) -> None:
