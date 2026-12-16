@@ -17,11 +17,11 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
+    QMenu,
     QProgressBar,
     QPushButton,
-    QMenu,
-    QSystemTrayIcon,
     QSlider,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
