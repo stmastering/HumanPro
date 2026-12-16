@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QListView,
     QListWidget,
     QListWidgetItem,
+    QStyledItemDelegate,
     QStyle,
     QStyleOptionViewItem,
 )
@@ -151,5 +152,29 @@ class BatchGrid(QListWidget):
         super().dropEvent(event)
 
 
-class _FilmstripDelegate(QStyleOptionViewItem):
-    pass
+class _FilmstripDelegate(QStyledItemDelegate):
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        rect = option.rect.adjusted(8, 8, -8, -8)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(Qt.GlobalColor.transparent, 0))
+        painter.setBrush(Qt.GlobalColor.black)
+        painter.drawRoundedRect(rect, 7, 7)
+        pixmap = index.data(THUMBNAIL_ROLE)
+        if isinstance(pixmap, QPixmap) and not pixmap.isNull():
+            target = pixmap.size()
+            target.scale(rect.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            image_rect = QRect(0, 0, target.width(), target.height())
+            image_rect.moveCenter(rect.center())
+            painter.drawPixmap(image_rect, pixmap)
+        border = Qt.GlobalColor.darkGray if not selected else Qt.GlobalColor.cyan
+        painter.setPen(QPen(border, 2 if selected else 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(rect, 7, 7)
+        close_rect = QRect(rect.right() - 25, rect.top() + 4, 21, 21)
+        painter.setPen(QPen(Qt.GlobalColor.white, 1))
+        painter.setBrush(Qt.GlobalColor.black)
+        painter.drawEllipse(close_rect)
+        painter.drawText(close_rect, Qt.AlignmentFlag.AlignCenter, "×")
+        painter.restore()
