@@ -107,7 +107,41 @@ class RetouchFormerEngine:
             generated = predicted[src_y0:src_y1, src_x0:src_x1].astype(np.float32)
             result[dst_y0:dst_y1, dst_x0:dst_x1] = original * (1.0 - alpha) + generated * alpha
 
-        return np.clip(result, 0, 255).astype(np.uint8)
+        result_u8 = np.clip(result, 0, 255).astype(np.uint8)
+        return remove_small_skin_blemishes(result_u8, face_mask, amount)
+
+
+def remove_small_skin_blemishes(image: np.ndarray, face_mask: np.ndarray,
+                                strength: float) -> np.ndarray:
+    """Reduce isolated high-contrast acne spots without smoothing the whole skin."""
+    amount = float(np.clip(strength, 0.0, 1.0))
+    if amount <= 0.0:
+        return image.copy()
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    local = cv2.medianBlur(gray, 7)
+    contrast = cv2.absdiff(gray, local)
+    threshold = max(13, int(25 - amount * 10))
+    candidates = np.uint8(contrast >= threshold) * 255
+    skin = np.uint8(face_mask > 96) * 255
+    skin = cv2.erode(skin, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    candidates = cv2.bitwise_and(candidates, skin)
+    candidates = cv2.morphologyEx(
+        candidates, cv2.MORPH_OPEN,
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)),
+    )
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(candidates, 8)
+    blemishes = np.zeros_like(candidates)
+    for label in range(1, count):
+        x, y, width, height, area = stats[label]
+        if 2 <= area <= 90 and width <= 14 and height <= 14:
+            blemishes[labels == label] = 255
+    if not np.any(blemishes):
+        return image.copy()
+    repaired = cv2.inpaint(image, blemishes, 3, cv2.INPAINT_TELEA)
+    alpha = cv2.GaussianBlur(blemishes.astype(np.float32) / 255.0, (0, 0), 1.0)
+    alpha = np.clip(alpha * (0.45 + amount * 0.45), 0.0, 0.9)[..., None]
+    blended = image.astype(np.float32) * (1.0 - alpha) + repaired.astype(np.float32) * alpha
+    return np.clip(blended, 0, 255).astype(np.uint8)
 
 
 @lru_cache(maxsize=1)

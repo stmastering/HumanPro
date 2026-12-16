@@ -27,17 +27,13 @@ from PySide6.QtWidgets import (
 from humanpro.batch_grid import (
     CELL_SIZE,
     THUMBNAIL_ROLE,
+    STRENGTH_ROLE,
     BatchGrid,
     ThumbnailWorker,
     collect_image_paths,
 )
 from humanpro.body_warp import apply_body_warp
-from humanpro.image_ops import (
-    blend_masked_preview,
-    overlay_mask_film,
-    retouch_image_tiled,
-    soften_image,
-)
+from humanpro.image_ops import blend_masked_preview
 from humanpro.model_manager import download_asset
 from humanpro.portrait_ai import (
     FaceMasker,
@@ -80,7 +76,7 @@ class ZoomableImageLabel(QLabel):
     body_frame_changed = Signal(float, float)
 
     def __init__(self) -> None:
-        super().__init__("УМНАЯ РЕТУШЬ\n\nПросто перетащи фотографию или добавь в папку.")
+        super().__init__("")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMinimumSize(640, 480)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -281,8 +277,7 @@ class PreviewWorker(QThread):
                 return
             # Face retouch is rendered first and does not wait for the body model.
             mask = prepare_mask(self.image, masker, None)
-            smooth = soften_image(self.image, 100)
-            self.completed.emit(self.generation, mask, None, smooth)
+            self.completed.emit(self.generation, mask, None, None)
             if self._cancel_requested:
                 return
             try:
@@ -306,11 +301,11 @@ class BatchWorker(QThread):
     progress = Signal(int, int, str)
     finished_ok = Signal(int, int, str)
 
-    def __init__(self, files: list[Path], output_dir: Path, strength: int) -> None:
+    def __init__(self, files: list[Path], output_dir: Path, strengths: dict[str, int]) -> None:
         super().__init__()
         self.files = files
         self.output_dir = output_dir
-        self.strength = strength
+        self.strengths = strengths
         self._cancel_requested = False
 
     def cancel(self) -> None:
@@ -321,9 +316,12 @@ class BatchWorker(QThread):
         masker = None
         try:
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
+            engine = get_retouchformer_engine()
         except (RuntimeError, OSError, ValueError, cv2.error):
+            if masker is not None:
+                masker.close()
             failed += len(self.files)
-            self.finished_ok.emit(0, failed, "failed: face runtime unavailable")
+            self.finished_ok.emit(0, failed, "failed: AI runtime unavailable")
             return
         self.output_dir.mkdir(parents=True, exist_ok=True)
         total = len(self.files)
@@ -338,7 +336,11 @@ class BatchWorker(QThread):
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
                     mask = prepare_mask(image, masker, None)
-                    result = retouch_image_tiled(image, mask, self.strength)
+                    boxes = masker.face_boxes(image)
+                    if not boxes:
+                        raise RuntimeError("Лица не обнаружены")
+                    strength = self.strengths.get(str(source_path.resolve()), 70)
+                    result = engine.retouch(image, mask, boxes, strength=strength / 100.0)
                     destination = self.output_dir / f"{source_path.stem}_humanpro.jpg"
                     extension = destination.suffix.lower() or ".jpg"
                     success, encoded_output = cv2.imencode(
@@ -401,11 +403,9 @@ class ExportWorker(QThread):
         strength: int,
         body_operations: list[dict[str, object]],
         lock_background: bool,
-        use_retouchformer: bool = False,
     ) -> None:
         super().__init__()
         self.image = image
-        self.use_retouchformer = use_retouchformer
         self.destination = destination
         self.strength = strength
         self.body_operations = body_operations
@@ -417,13 +417,12 @@ class ExportWorker(QThread):
         try:
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
             face_mask = prepare_mask(self.image, masker, None)
-            if self.use_retouchformer:
-                boxes = masker.face_boxes(self.image)
-                result = get_retouchformer_engine().retouch(
-                    self.image, face_mask, boxes, strength=self.strength / 100.0
-                )
-            else:
-                result = retouch_image_tiled(self.image, face_mask, self.strength)
+            boxes = masker.face_boxes(self.image)
+            if not boxes:
+                raise RuntimeError("Лица не обнаружены")
+            result = get_retouchformer_engine().retouch(
+                self.image, face_mask, boxes, strength=self.strength / 100.0
+            )
             if self.body_operations:
                 segmenter = LiteRTPersonSegmenter(
                     download_asset("selfie_segmentation")
@@ -463,6 +462,7 @@ class HumanProWindow(QMainWindow):
         self.preview_person_mask: np.ndarray | None = None
         self.preview_smooth: np.ndarray | None = None
         self.preview_ai: np.ndarray | None = None
+        self.photo_ai_cache: dict[str, tuple[np.ndarray, np.ndarray]] = {}
         self.ai_worker: RetouchFormerPreviewWorker | None = None
         self.body_operations: list[dict[str, object]] = []
         self.image_path: Path | None = None
@@ -521,6 +521,7 @@ class HumanProWindow(QMainWindow):
         self.queue.setMaximumHeight(166)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.remove_requested.connect(self._remove_batch_photo)
+        self.queue.strength_changed.connect(self._thumbnail_strength_changed)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
         self.body_toggle = QCheckBox("Режим Reshape тела")
         self.body_toggle.setEnabled(False)
@@ -546,23 +547,20 @@ class HumanProWindow(QMainWindow):
         self.preview_timer.setSingleShot(True)
         self.preview_timer.setInterval(25)
         self.preview_timer.timeout.connect(self.render)
+        self.photo_strengths: dict[str, int] = {}
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
-        self.strength.setValue(35)
-        self.strength.valueChanged.connect(self._schedule_render)
-        self.ai_toggle = QPushButton("AI")
+        self.strength.setValue(70)
+        self.strength.valueChanged.connect(self._strength_changed)
+        self.ai_toggle = QPushButton("AI-ретушь")
         self.ai_toggle.setCheckable(True)
+        self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
-        self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
         self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
         self.ai_toggle.toggled.connect(self._toggle_ai)
 
         self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
-        self.mask_button = QPushButton("Маска")
-        self.mask_button.clicked.connect(self.toggle_mask)
-        self.mask_button.setCheckable(True)
-        self.mask_button.setEnabled(False)
         self.compare_button = QPushButton("До / После")
         self.compare_button.clicked.connect(self.toggle_compare)
         self.compare_button.setCheckable(True)
@@ -580,9 +578,7 @@ class HumanProWindow(QMainWindow):
             top.addWidget(button)
         top.addStretch(1)
         top.addWidget(self.ai_toggle)
-        top.addWidget(QLabel("Сила ретуши"))
-        top.addWidget(self.strength, 1)
-        top.addWidget(self.mask_button)
+        self.strength.hide()  # Per-photo sliders are displayed under filmstrip thumbnails.
         top.addWidget(self.compare_button)
         top.addWidget(self.export_button)
 
@@ -679,6 +675,7 @@ class HumanProWindow(QMainWindow):
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, str(path))
             item.setSizeHint(CELL_SIZE)
+            item.setData(STRENGTH_ROLE, self.photo_strengths.get(str(resolved), 70))
             self.queue.addItem(item)
 
 
@@ -734,11 +731,9 @@ class HumanProWindow(QMainWindow):
         self.preview.set_image(QPixmap())
         self.ai_progress.hide()
         self.ai_toggle.blockSignals(True)
-        self.ai_toggle.setChecked(False)
+        self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
         self.ai_toggle.blockSignals(False)
-        self.mask_button.setChecked(False)
-        self.mask_button.setEnabled(False)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
         self.export_button.setEnabled(False)
@@ -820,7 +815,9 @@ class HumanProWindow(QMainWindow):
             if scale < 1.0 else image.copy()
         )
         self._show(self.preview_original)
-        self.preview_mask = None
+        cached = self.photo_ai_cache.get(str(path.resolve()))
+        self.preview_mask = cached[0].copy() if cached is not None else None
+        self.preview_ai = cached[1].copy() if cached is not None else None
         self.preview_person_mask = None
         self.body_toggle.setChecked(False)
         self.body_toggle.setEnabled(False)
@@ -829,20 +826,26 @@ class HumanProWindow(QMainWindow):
         self.body_clear_button.setEnabled(False)
         self.preview_result = None
         self.preview_smooth = None
-        self.preview_ai = None
-        self.preview.processed_border = False
-        self.ai_toggle.setChecked(False)
-        self.ai_toggle.setEnabled(False)
+        self.preview.processed_border = cached is not None
+        self.strength.blockSignals(True)
+        self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 70))
+        self.strength.blockSignals(False)
+        self.ai_toggle.blockSignals(True)
+        self.ai_toggle.setChecked(True)
+        self.ai_toggle.setEnabled(cached is not None)
+        self.ai_toggle.blockSignals(False)
         self.show_mask = False
-        self.mask_button.setChecked(False)
         self.compare_button.setChecked(True)
         self.export_button.setEnabled(True)
-        self.compare_button.setEnabled(False)
-        self.mask_button.setEnabled(False)
-        for worker in self.preview_workers:
-            worker.cancel()
+        self.compare_button.setEnabled(cached is not None)
         self.preview_generation += 1
         generation = self.preview_generation
+        if cached is not None:
+            self.render()
+            self.status.setText(f"AI • результат из кеша • {path.name}")
+            return
+        for worker in self.preview_workers:
+            worker.cancel()
         self.status.setText(
             f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
         )
@@ -855,23 +858,23 @@ class HumanProWindow(QMainWindow):
         self.preview_worker.finished.connect(self._cleanup_preview_workers)
         self.preview_worker.start()
 
-    def _preview_ready(self, generation: int, mask: np.ndarray, person_mask: np.ndarray | None, smooth: np.ndarray) -> None:
+    def _preview_ready(self, generation: int, mask: np.ndarray, person_mask: np.ndarray | None, _unused: np.ndarray | None) -> None:
         if generation != self.preview_generation:
             return
         self.preview_mask = mask
         self.preview_person_mask = person_mask
         self.ai_toggle.setEnabled(bool(np.any(mask)))
-        self.preview_smooth = smooth
         self.body_toggle.setEnabled(person_mask is not None)
         self.compare_button.setEnabled(True)
-        self.mask_button.setEnabled(True)
-        self.render()
-        if not np.any(mask):
-            self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
-        elif person_mask is None:
-            self.status.setText("Ретушь лица готова • загружается сегментация тела…")
+        if np.any(mask):
+            self.ai_toggle.setChecked(True)
+            self._toggle_ai(True)
+            if person_mask is None:
+                self.status.setText("AI-ретушь запускается • загружается сегментация тела…")
+            else:
+                self.status.setText(f"AI-ретушь • {self.image_path.name if self.image_path else ''}")
         else:
-            self.status.setText(f"Готово • {self.image_path.name if self.image_path else ''}")
+            self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
 
     def _body_mask_ready(self, generation: int, person_mask: np.ndarray) -> None:
         if generation != self.preview_generation:
@@ -902,8 +905,10 @@ class HumanProWindow(QMainWindow):
         if not self.batch_files or self.output_dir is None:
             return
         self._set_busy(True)
+        if self.image_path is not None:
+            self.photo_strengths[str(self.image_path.resolve())] = self.strength.value()
         self.worker = BatchWorker(
-            self.batch_files.copy(), self.output_dir, self.strength.value()
+            self.batch_files.copy(), self.output_dir, dict(self.photo_strengths)
         )
         self.worker.progress.connect(self._batch_progress)
         self.worker.finished_ok.connect(self._batch_finished)
@@ -961,11 +966,13 @@ class HumanProWindow(QMainWindow):
 
     def _toggle_ai(self, enabled: bool) -> None:
         if not enabled:
+            self.ai_toggle.blockSignals(True)
+            self.ai_toggle.setChecked(True)
+            self.ai_toggle.blockSignals(False)
             self.render()
             return
         if self.preview_original is None or self.preview_mask is None:
             self.status.setText("Сначала дождитесь анализа фотографии.")
-            self.ai_toggle.setChecked(False)
             return
         if self.ai_worker is not None and self.ai_worker.isRunning():
             return
@@ -987,6 +994,10 @@ class HumanProWindow(QMainWindow):
         if generation != self.preview_generation:
             return
         self.preview_ai = result
+        if self.image_path is not None and self.preview_mask is not None:
+            self.photo_ai_cache[str(self.image_path.resolve())] = (
+                self.preview_mask.copy(), result.copy()
+            )
         self.ai_progress.hide()
         self.preview.processed_border = True
         self.preview.update()
@@ -995,12 +1006,31 @@ class HumanProWindow(QMainWindow):
 
     def _ai_preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
-            self.ai_toggle.setChecked(False)
+            # AI mode is mandatory; keep the control enabled and checked even
+            # when inference fails so the UI never suggests a blur fallback.
+            self.ai_toggle.blockSignals(True)
+            self.ai_toggle.setChecked(True)
+            self.ai_toggle.blockSignals(False)
             self.ai_progress.hide()
             self.preview.processed_border = False
             self.preview.update()
             self.status.setText(f"AI недоступен: {message}")
             QMessageBox.warning(self, "AI", message)
+
+    def _strength_changed(self, value: int) -> None:
+        if self.image_path is not None:
+            key = str(self.image_path.resolve())
+            self.photo_strengths[key] = value
+            self.queue.set_photo_strength(str(self.image_path), value)
+        self._schedule_render()
+
+    def _thumbnail_strength_changed(self, filename: str, value: int) -> None:
+        self.photo_strengths[str(Path(filename).resolve())] = value
+        if self.image_path is not None and self.image_path.resolve() == Path(filename).resolve():
+            self.strength.blockSignals(True)
+            self.strength.setValue(value)
+            self.strength.blockSignals(False)
+            self._schedule_render()
 
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
@@ -1008,15 +1038,10 @@ class HumanProWindow(QMainWindow):
     def render(self, *_: object) -> None:
         if self.preview_original is None:
             return
-        if self.preview_mask is None or self.preview_smooth is None:
+        if self.preview_mask is None or self.preview_ai is None:
             return
-        base = (
-            self.preview_ai
-            if self.ai_toggle.isChecked() and self.preview_ai is not None
-            else self.preview_smooth
-        )
         self.preview_result = blend_masked_preview(
-            self.preview_original, base, self.preview_mask,
+            self.preview_original, self.preview_ai, self.preview_mask,
             self.strength.value(),
         )
         if self.body_operations and self.preview_person_mask is not None:
@@ -1024,10 +1049,7 @@ class HumanProWindow(QMainWindow):
                 self.preview_result, self.preview_person_mask, self.body_operations,
                 lock_background=self.lock_background.isChecked(),
             )
-        if self.show_mask:
-            self._show(overlay_mask_film(self.preview_original, self.preview_mask))
-        else:
-            self._show(self.preview_original if self.show_original else self.preview_result)
+        self._show(self.preview_original if self.show_original else self.preview_result)
         if not np.any(self.preview_mask):
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
 
@@ -1045,20 +1067,9 @@ class HumanProWindow(QMainWindow):
         if self.preview_original is None or self.preview_result is None:
             return
         self.show_mask = False
-        self.mask_button.setChecked(False)
         self.show_original = not self.show_original
         self.compare_button.setChecked(not self.show_original)
         self._show(self.preview_original if self.show_original else self.preview_result)
-
-    def toggle_mask(self) -> None:
-        if self.preview_mask is None:
-            return
-        self.show_mask = not self.show_mask
-        self.mask_button.setChecked(self.show_mask)
-        if self.show_mask:
-            self._show(overlay_mask_film(self.preview_original, self.preview_mask))
-        else:
-            self._show(self.preview_original if self.show_original else self.preview_result)
 
     def save_image(self) -> None:
         if self.original is None or self.image_path is None:
@@ -1093,7 +1104,6 @@ class HumanProWindow(QMainWindow):
             self.strength.value(),
             [dict(operation) for operation in self.body_operations],
             self.lock_background.isChecked(),
-            use_retouchformer=self.ai_toggle.isChecked(),
         )
         self.export_worker.finished_ok.connect(self._export_succeeded)
         self.export_worker.failed.connect(self._export_failed)
