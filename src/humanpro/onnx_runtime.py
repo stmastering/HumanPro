@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from typing import Any
 from threading import RLock
+from typing import Any
 
 
 # DirectML does not support concurrent Run calls on the same session.
@@ -40,8 +40,10 @@ def _record_session(session: Any, requested: list[str], fallback_error: str | No
             "requested": ", ".join(requested),
             "actual": ", ".join(actual),
         })
+        del _SESSION_DIAGNOSTICS[:-20]
         if fallback_error:
             _FALLBACK_ERRORS.append(fallback_error)
+            del _FALLBACK_ERRORS[:-20]
     return session
 
 
