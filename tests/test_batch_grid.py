@@ -8,8 +8,8 @@ from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QListView, QListWidgetItem
 
 from humanpro.batch_grid import (
-    BatchGrid,
     THUMBNAIL_ROLE,
+    BatchGrid,
     collect_image_paths,
     thumbnail_tile_size,
 )
@@ -56,9 +56,7 @@ def test_collect_image_paths_deduplicates_files_and_folder_contents(tmp_path):
     assert collect_image_paths([photo, folder, photo]) == [photo]
 
 
-
 def test_filmstrip_paints_thumbnail_from_item_data(qt_app):
-
     queue = BatchGrid()
     queue.resize(700, 166)
     item = QListWidgetItem()
