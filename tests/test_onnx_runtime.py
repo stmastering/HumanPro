@@ -64,3 +64,42 @@ def test_session_retries_on_cpu_when_directml_initialization_fails():
         ["CPUExecutionProvider"],
     ]
     assert session.get_providers() == ["CPUExecutionProvider"]
+
+
+
+def test_run_inference_serializes_calls_across_threads():
+    from threading import Event, Lock, Thread
+    from time import sleep
+
+    from humanpro.onnx_runtime import run_inference
+
+    class Session:
+        def __init__(self):
+            self.guard = Lock()
+            self.active = 0
+            self.max_active = 0
+
+        def run(self, outputs, inputs):
+            with self.guard:
+                self.active += 1
+                self.max_active = max(self.max_active, self.active)
+            sleep(0.02)
+            with self.guard:
+                self.active -= 1
+            return ["ok"]
+
+    session = Session()
+    start = Event()
+
+    def invoke():
+        start.wait()
+        run_inference(session, ["output"], {"input": 1})
+
+    threads = [Thread(target=invoke) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    start.set()
+    for thread in threads:
+        thread.join()
+
+    assert session.max_active == 1
