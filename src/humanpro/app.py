@@ -373,7 +373,7 @@ class BatchWorker(QThread):
 
 
 class RetouchFormerPreviewWorker(QThread):
-    progress = Signal(int, int)
+    progress = Signal(int, int, int)
     completed = Signal(int, object)
     failed = Signal(int, str)
 
@@ -386,21 +386,21 @@ class RetouchFormerPreviewWorker(QThread):
     def run(self) -> None:
         masker = None
         try:
-            self.progress.emit(5, 100)
+            self.progress.emit(self.generation, 5, 100)
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
             boxes = masker.face_boxes(self.image)
             if not boxes:
                 raise RuntimeError("Retouch-AI: лица не обнаружены.")
-            self.progress.emit(25, 100)
+            self.progress.emit(self.generation, 25, 100)
             engine = get_retouchformer_engine()
-            self.progress.emit(30, 100)
+            self.progress.emit(self.generation, 30, 100)
             result = engine.retouch(
                 self.image, self.mask, boxes, strength=1.0,
                 progress=lambda done, count: self.progress.emit(
-                    30 + round(65 * done / count), 100
+                    self.generation, 30 + round(65 * done / count), 100
                 ),
             )
-            self.progress.emit(100, 100)
+            self.progress.emit(self.generation, 100, 100)
             self.completed.emit(self.generation, result)
         except Exception as exc:  # noqa: BLE001 - report model/runtime failures to the UI
             self.failed.emit(self.generation, f"{type(exc).__name__}: {exc}")
@@ -1047,7 +1047,9 @@ class HumanProWindow(QMainWindow):
         if self.preview_mask is not None and self.preview_ai is None:
             self._toggle_ai(True)
 
-    def _ai_progress_update(self, value: int, maximum: int) -> None:
+    def _ai_progress_update(self, generation: int, value: int, maximum: int) -> None:
+        if generation != self.preview_generation:
+            return
         if self.image_path is not None:
             self.queue.set_photo_progress(
                 str(self.image_path), round(value / maximum * 100) if maximum else 0,
