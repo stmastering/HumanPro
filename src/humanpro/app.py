@@ -462,6 +462,9 @@ class HumanProWindow(QMainWindow):
         self.preview_smooth: np.ndarray | None = None
         self.preview_ai: np.ndarray | None = None
         self.ai_worker: RetouchFormerPreviewWorker | None = None
+        self.pending_ai_generation: int | None = None
+        self.preview_cache: dict[str, tuple[np.ndarray, np.ndarray | None, np.ndarray | None]] = {}
+        self.current_preview_cache_key: str | None = None
         self.body_operations: list[dict[str, object]] = []
         self.image_path: Path | None = None
         self.show_original = False
@@ -796,6 +799,22 @@ class HumanProWindow(QMainWindow):
                 return
             self._load_image_array(path, image)
 
+    def _preview_cache_key(self, path: Path) -> str:
+        stat = path.stat()
+        return f"{path.resolve()}|{stat.st_mtime_ns}|{stat.st_size}"
+
+    def _cache_preview_state(self) -> None:
+        key = self.current_preview_cache_key
+        if key is None or self.preview_mask is None:
+            return
+        self.preview_cache[key] = (
+            self.preview_mask.copy(),
+            self.preview_ai.copy() if self.preview_ai is not None else None,
+            self.preview_person_mask.copy() if self.preview_person_mask is not None else None,
+        )
+        while len(self.preview_cache) > 8:
+            self.preview_cache.pop(next(iter(self.preview_cache)))
+
     def _load_image_array(self, path: Path, image: np.ndarray) -> None:
         self.preview.zoom = 1.0
         self.preview.offset = QPointF(0.0, 0.0)
@@ -823,6 +842,7 @@ class HumanProWindow(QMainWindow):
         self.preview_smooth = None
         self.preview_ai = None
         self.preview.processed_border = False
+        self.current_preview_cache_key = self._preview_cache_key(path)
         self.strength.blockSignals(True)
         self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 70))
         self.strength.blockSignals(False)
@@ -836,6 +856,26 @@ class HumanProWindow(QMainWindow):
             worker.cancel()
         self.preview_generation += 1
         generation = self.preview_generation
+
+        cached = self.preview_cache.get(self.current_preview_cache_key)
+        if cached is not None:
+            mask, ai_result, person_mask = cached
+            self.preview_mask = mask.copy()
+            self.preview_ai = ai_result.copy() if ai_result is not None else None
+            self.preview_person_mask = person_mask.copy() if person_mask is not None else None
+            self.ai_toggle.setEnabled(bool(np.any(self.preview_mask)))
+            self.body_toggle.setEnabled(self.preview_person_mask is not None)
+            self.compare_button.setEnabled(self.preview_ai is not None)
+            if self.preview_ai is not None:
+                self.render()
+                self.status.setText(f"AI-ретушь восстановлена • {path.name}")
+            elif np.any(self.preview_mask):
+                self.status.setText(f"Продолжаем AI-ретушь • {path.name}")
+                self._toggle_ai(True)
+            else:
+                self.status.setText(f"Лицо не обнаружено • {path.name}")
+            return
+
         self.status.setText(
             f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
         )
@@ -853,6 +893,7 @@ class HumanProWindow(QMainWindow):
             return
         self.preview_mask = mask
         self.preview_person_mask = person_mask
+        self._cache_preview_state()
         self.ai_toggle.setEnabled(bool(np.any(mask)))
         self.body_toggle.setEnabled(person_mask is not None)
         self.compare_button.setEnabled(True)
@@ -870,6 +911,7 @@ class HumanProWindow(QMainWindow):
         if generation != self.preview_generation:
             return
         self.preview_person_mask = person_mask
+        self._cache_preview_state()
         self.body_toggle.setEnabled(True)
         self.status.setText(f"Готово • {self.image_path.name if self.image_path else ''}")
 
@@ -965,6 +1007,8 @@ class HumanProWindow(QMainWindow):
             self.status.setText("Сначала дождитесь анализа фотографии.")
             return
         if self.ai_worker is not None and self.ai_worker.isRunning():
+            if self.ai_worker.generation != self.preview_generation:
+                self.pending_ai_generation = self.preview_generation
             return
         self.ai_progress.setValue(0)
         self.ai_progress.show()
@@ -974,7 +1018,16 @@ class HumanProWindow(QMainWindow):
         self.ai_worker.progress.connect(self._ai_progress_update)
         self.ai_worker.completed.connect(self._ai_preview_ready)
         self.ai_worker.failed.connect(self._ai_preview_failed)
+        self.ai_worker.finished.connect(self._ai_worker_finished)
         self.ai_worker.start()
+
+    def _ai_worker_finished(self) -> None:
+        if self.pending_ai_generation != self.preview_generation:
+            self.pending_ai_generation = None
+            return
+        self.pending_ai_generation = None
+        if self.preview_mask is not None and self.preview_ai is None:
+            self._toggle_ai(True)
 
     def _ai_progress_update(self, value: int, maximum: int) -> None:
         self.ai_progress.setRange(0, maximum)
@@ -984,6 +1037,7 @@ class HumanProWindow(QMainWindow):
         if generation != self.preview_generation:
             return
         self.preview_ai = result
+        self._cache_preview_state()
         self.ai_progress.hide()
         self.preview.processed_border = True
         self.preview.update()
