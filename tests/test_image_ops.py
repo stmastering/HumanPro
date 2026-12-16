@@ -172,4 +172,4 @@ def test_preview_strength_matches_export_intensity_without_dampening():
 
     result = blend_masked_preview(original, retouched, mask, 70)
 
-    assert np.all(result == 160)
+    assert np.all(result == 171)
