@@ -38,7 +38,7 @@ from humanpro.image_ops import (
     soften_image,
 )
 from humanpro.model_manager import download_asset
-from humanpro.retouchformer import RetouchFormerEngine
+from humanpro.retouchformer import get_retouchformer_engine
 from humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
@@ -365,7 +365,7 @@ class RetouchFormerPreviewWorker(QThread):
             boxes = masker.face_boxes(self.image)
             if not boxes:
                 raise RuntimeError("RetouchFormer: лица не обнаружены.")
-            engine = RetouchFormerEngine()
+            engine = get_retouchformer_engine()
             result = engine.retouch(self.image, self.mask, boxes, strength=1.0)
             self.completed.emit(self.generation, result)
         except (RuntimeError, OSError, ValueError, ImportError, cv2.error) as exc:
@@ -404,7 +404,7 @@ class ExportWorker(QThread):
             face_mask = prepare_mask(self.image, masker, None)
             if self.use_retouchformer:
                 boxes = masker.face_boxes(self.image)
-                result = RetouchFormerEngine().retouch(
+                result = get_retouchformer_engine().retouch(
                     self.image, face_mask, boxes, strength=self.strength / 100.0
                 )
             else:
