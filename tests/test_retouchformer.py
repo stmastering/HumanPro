@@ -54,3 +54,22 @@ def test_retouchformer_rejects_mismatched_mask() -> None:
     mask = np.zeros((80, 89), dtype=np.uint8)
     with pytest.raises(ValueError, match="Размер маски"):
         engine.retouch(image, mask, [(10, 10, 60, 60)])
+
+def test_retouchformer_processes_every_detected_face_and_reports_progress() -> None:
+    engine = RetouchFormerEngine(session=_WhiteSession())
+    image = np.full((180, 260, 3), 40, dtype=np.uint8)
+    mask = np.full(image.shape[:2], 255, dtype=np.uint8)
+    updates: list[tuple[int, int]] = []
+
+    result = engine.retouch(
+        image,
+        mask,
+        [(20, 35, 95, 140), (155, 35, 230, 140)],
+        strength=0.7,
+        progress=lambda done, total: updates.append((done, total)),
+    )
+
+    assert result.shape == image.shape
+    assert updates == [(1, 2), (2, 2)]
+    assert np.any(result != image)
+

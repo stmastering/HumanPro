@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
 
 SUPPORTED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}
 THUMBNAIL_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+PROGRESS_ROLE = int(Qt.ItemDataRole.UserRole) + 2
+PROGRESS_STATUS_ROLE = int(Qt.ItemDataRole.UserRole) + 3
 TILE_SIZE = QSize(166, 124)
 CELL_SIZE = QSize(182, 140)
 
@@ -107,6 +109,18 @@ class BatchGrid(QListWidget):
             "QListWidget::item{background:transparent;border:0;padding:0;}"
         )
 
+    def set_photo_progress(self, filename: str, value: int, status: str = "") -> None:
+        """Update one photo's progress indicator by its full path."""
+        target = str(Path(filename).resolve())
+        for row in range(self.count()):
+            item = self.item(row)
+            item_path = str(Path(str(item.data(Qt.ItemDataRole.UserRole))).resolve())
+            if item_path == target:
+                item.setData(PROGRESS_ROLE, max(-1, min(100, int(value))))
+                item.setData(PROGRESS_STATUS_ROLE, status)
+                self.viewport().update(self.visualItemRect(item))
+                return
+
     def wheelEvent(self, event) -> None:
         delta = event.angleDelta().y() or event.angleDelta().x()
         if delta:
@@ -161,12 +175,39 @@ class _FilmstripDelegate(QStyledItemDelegate):
         painter.setBrush(Qt.GlobalColor.black)
         painter.drawRoundedRect(rect, 7, 7)
         pixmap = index.data(THUMBNAIL_ROLE)
+        image_area = rect.adjusted(0, 0, 0, -18)
         if isinstance(pixmap, QPixmap) and not pixmap.isNull():
             target = pixmap.size()
-            target.scale(rect.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            target.scale(image_area.size(), Qt.AspectRatioMode.KeepAspectRatio)
             image_rect = QRect(0, 0, target.width(), target.height())
-            image_rect.moveCenter(rect.center())
+            image_rect.moveCenter(image_area.center())
             painter.drawPixmap(image_rect, pixmap)
+
+        progress = index.data(PROGRESS_ROLE)
+        if isinstance(progress, int) and progress >= 0:
+            bar = QRect(rect.left() + 2, rect.bottom() - 10, rect.width() - 39, 5)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(Qt.GlobalColor.darkGray)
+            painter.drawRoundedRect(bar, 2, 2)
+            fill = QRect(bar)
+            fill.setWidth(round(bar.width() * progress / 100))
+            if fill.width() > 0:
+                painter.setBrush(Qt.GlobalColor.green if progress == 100 else Qt.GlobalColor.cyan)
+                painter.drawRoundedRect(fill, 2, 2)
+            painter.setPen(Qt.GlobalColor.white)
+            painter.drawText(
+                QRect(rect.right() - 34, rect.bottom() - 16, 32, 16),
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                f"{progress}%",
+            )
+        elif index.data(PROGRESS_STATUS_ROLE):
+            painter.setPen(Qt.GlobalColor.red)
+            painter.drawText(
+                QRect(rect.right() - 34, rect.bottom() - 16, 32, 16),
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                "!",
+            )
+
         border = Qt.GlobalColor.darkGray if not selected else Qt.GlobalColor.cyan
         painter.setPen(QPen(border, 2 if selected else 1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
