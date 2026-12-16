@@ -612,9 +612,9 @@ class HumanProWindow(QMainWindow):
             tile = ThumbnailTile(str(path), width, height)
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, str(path))
+            item.setSizeHint(QSize(182, 140))
             self.queue.addItem(item)
             self.queue.setItemWidget(item, tile)
-            item.setSizeHint(tile.sizeHint())
             tile.remove_requested.connect(self._remove_batch_photo)
 
         self.queue_count.setText(f"МАСКА  /  {len(self.batch_files)} ФОТО")
