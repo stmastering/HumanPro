@@ -343,7 +343,7 @@ class BatchWorker(QThread):
                     if not boxes:
                         raise RuntimeError("Лица не обнаружены")
                     self.photo_progress.emit(str(source_path), 35, f"Найдено лиц: {len(boxes)}")
-                    strength = self.strengths.get(str(source_path.resolve()), 70)
+                    strength = self.strengths.get(str(source_path.resolve()), 75)
                     result = engine.retouch(
                         image, mask, boxes, strength=strength / 100.0,
                         progress=lambda done, count: self.photo_progress.emit(
