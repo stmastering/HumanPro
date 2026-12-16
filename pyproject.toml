@@ -35,4 +35,5 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["src/humanpro/retouchformer_vendor"]
 target-version = "py311"
