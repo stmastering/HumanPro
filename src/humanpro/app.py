@@ -41,7 +41,7 @@ from humanpro.portrait_ai import (
 )
 from humanpro.retouchformer import get_retouchformer_engine
 
-PREVIEW_MAX_EDGE = 2048
+PREVIEW_MAX_EDGE = 1536  # keep interactive preview memory bounded; exports remain full resolution
 
 
 def prepare_person_mask(image: np.ndarray, segmenter: LiteRTPersonSegmenter) -> np.ndarray:
@@ -390,6 +390,12 @@ class RetouchFormerPreviewWorker(QThread):
             self.completed.emit(self.generation, result)
         except Exception as exc:  # noqa: BLE001 - report model/runtime failures to the UI
             self.failed.emit(self.generation, f"{type(exc).__name__}: {exc}")
+        finally:
+            # Release full-size preview buffers immediately after inference,
+            # even if the GUI keeps the completed QThread wrapper briefly.
+            self.image = None
+            self.mask = None
+            self.boxes = []
 
 
 class ExportWorker(QThread):
@@ -471,6 +477,7 @@ class HumanProWindow(QMainWindow):
         self.ai_worker: RetouchFormerPreviewWorker | None = None
         self.pending_ai_generation: int | None = None
         self.preview_cache: dict[str, tuple[np.ndarray, np.ndarray | None, np.ndarray | None, list]] = {}
+        self.preview_cache_limit = 1
         self.current_preview_cache_key: str | None = None
         self.body_operations: list[dict[str, object]] = []
         self.image_path: Path | None = None
@@ -814,13 +821,15 @@ class HumanProWindow(QMainWindow):
         key = self.current_preview_cache_key
         if key is None or self.preview_mask is None:
             return
+        # Keep only one previous photo's state. Copy-free references avoid
+        # doubling peak RAM; the cache eviction above releases stale buffers.
         self.preview_cache[key] = (
             self.preview_mask,
             self.preview_ai,
             self.preview_person_mask,
             list(self.preview_boxes),
         )
-        while len(self.preview_cache) > 2:
+        while len(self.preview_cache) > self.preview_cache_limit:
             self.preview_cache.pop(next(iter(self.preview_cache)))
 
     def _load_image_array(self, path: Path, image: np.ndarray) -> None:
@@ -893,6 +902,12 @@ class HumanProWindow(QMainWindow):
         self.status.setText(
             f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
         )
+        # Never overlap face parsing with RetouchFormer inference. The old AI
+        # worker owns large image/mask arrays until it exits; queue only the
+        # newest selected photo and start its analysis after QThread.finished.
+        if self.ai_worker is not None and self.ai_worker.isRunning():
+            self.pending_preview = (self.preview_original, generation)
+            return
         # Keep at most one face-analysis worker alive. Rapid photo switching
         # replaces the pending request instead of creating more model sessions.
         if any(worker.isRunning() for worker in self.preview_workers):
@@ -1120,12 +1135,17 @@ class HumanProWindow(QMainWindow):
         self.ai_worker.start()
 
     def _ai_worker_finished(self) -> None:
-        if self.pending_ai_generation != self.preview_generation:
-            self.pending_ai_generation = None
-            return
+        # QThread.finished is emitted after run() has returned. Drop the
+        # finished worker reference so its Python wrapper cannot retain arrays.
+        self.ai_worker = None
+        pending_generation = self.pending_ai_generation
         self.pending_ai_generation = None
-        if self.preview_mask is not None and self.preview_ai is None:
-            self._toggle_ai(True)
+        if self.pending_preview is not None:
+            self._cleanup_preview_workers()
+            return
+        if pending_generation == self.preview_generation:
+            if self.preview_mask is not None and self.preview_ai is None:
+                self._toggle_ai(True)
 
     def _ai_progress_update(self, generation: int, value: int, maximum: int) -> None:
         if generation != self.preview_generation:
