@@ -46,7 +46,7 @@ class RetouchFormerEngine:
         if isinstance(state, dict) and "state_dict" in state:
             state = state["state_dict"]
         if not isinstance(state, dict):
-            raise RuntimeError("Checkpoint RetouchFormer имеет неизвестный формат")
+            raise TypeError("Checkpoint RetouchFormer имеет неизвестный формат")
         self.model.load_state_dict(state, strict=True)
         if requested_device.type == "cuda" and torch.cuda.is_available():
             try:
