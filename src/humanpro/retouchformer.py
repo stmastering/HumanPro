@@ -31,20 +31,32 @@ class RetouchFormerEngine:
             raise RuntimeError(f"Не удалось загрузить архитектуру RetouchFormer: {exc}") from exc
 
         self.torch = torch
-        self.device = torch.device(
+        requested_device = torch.device(
             device or ("cuda" if torch.cuda.is_available() else "cpu")
         )
-        self.model = InpaintGenerator().to(self.device)
+        self.device = torch.device("cpu")
+        # Construct and restore on CPU first. Moving the fully restored model to
+        # CUDA is attempted afterwards, so a VRAM shortage can fall back cleanly.
+        self.model = InpaintGenerator()
         checkpoint = download_asset("retouchformer")
         try:
-            state = torch.load(checkpoint, map_location=self.device, weights_only=True)
+            state = torch.load(checkpoint, map_location="cpu", weights_only=True)
         except TypeError:
-            state = torch.load(checkpoint, map_location=self.device)
+            state = torch.load(checkpoint, map_location="cpu")
         if isinstance(state, dict) and "state_dict" in state:
             state = state["state_dict"]
         if not isinstance(state, dict):
             raise RuntimeError("Checkpoint RetouchFormer имеет неизвестный формат")
         self.model.load_state_dict(state, strict=True)
+        if requested_device.type == "cuda" and torch.cuda.is_available():
+            try:
+                self.model = self.model.to(requested_device)
+                self.device = requested_device
+            except RuntimeError:
+                # A GPU may be present but lack enough free VRAM for this model.
+                torch.cuda.empty_cache()
+                self.model = self.model.to("cpu")
+                self.device = torch.device("cpu")
         self.model.eval()
 
     @staticmethod
