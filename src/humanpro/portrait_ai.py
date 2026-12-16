@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 
+from humanpro.onnx_runtime import create_session
+
 
 class LiteRTPersonSegmenter:
     """Local person mask for optional body reshaping."""
