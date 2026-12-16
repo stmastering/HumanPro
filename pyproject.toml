@@ -20,7 +20,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-export = ["torch>=2.6,<2.7", "torchvision>=0.21,<0.22", "einops>=0.7,<1", "onnx>=1.16,<2"]
 dev = ["pytest>=8,<9", "ruff>=0.5,<1"]
 build = ["pyinstaller>=6.8,<7", "pytest>=8,<9", "ruff>=0.5,<1"]
 
@@ -36,5 +35,4 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-extend-exclude = ["src/humanpro/retouchformer_vendor"]
 target-version = "py311"

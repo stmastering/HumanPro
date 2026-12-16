@@ -27,8 +27,7 @@ jobs:
       - name: Install build and export dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install torch==2.6.0+cpu torchvision==0.21.0+cpu --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[build,export]"
+          pip install -e ".[build]"
           if ($env:RUNNER_OS -eq "Windows") { pip uninstall -y onnxruntime; pip install onnxruntime-directml==1.22.0 }
           pip check
       - name: Dependency consistency
@@ -43,16 +42,17 @@ jobs:
             @{ url = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"; file = "face_landmarker.task"; sha = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff" },
             @{ url = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite"; file = "selfie_segmenter.tflite"; sha = "191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b" },
             @{ url = "https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.onnx"; file = "resnet18_v2.onnx"; sha = "e2be78c67f667d59d2ab4a21071b00954824c4c3b329dd92593afd319dd70a16" },
-            @{ url = "https://huggingface.co/Davidscut/RetouchFormer/resolve/main/gen_best.pth"; file = "gen_best.pth"; sha = "b377844b8109cbc936274e34e07db38624d8d84cbb7e6becfdbcea98f4c27805" }
+            @{ url = "https://huggingface.co/ellyxeo/skin-retouch-gpu/resolve/main/skin-smooth-512-gpu.tflite.gz"; file = "skin-smooth-512-gpu.tflite.gz"; sha = "" },
+            @{ url = "https://huggingface.co/ellyxeo/skin-retouch-gpu/resolve/main/skin-blemish-768-gpu.tflite.gz"; file = "skin-blemish-768-gpu.tflite.gz"; sha = "" }
           )
           foreach ($model in $models) {
             $target = Join-Path "build_models" $model.file
             Invoke-WebRequest -Uri $model.url -OutFile $target
-            $actual = (Get-FileHash $target -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actual -ne $model.sha) { throw "SHA-256 mismatch for $($model.file): $actual" }
+            if ($model.sha) {
+              $actual = (Get-FileHash $target -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($actual -ne $model.sha) { throw "SHA-256 mismatch for $($model.file): $actual" }
+            }
           }
-      - name: Export RetouchFormer to ONNX and verify numerical parity
-        run: python tools/export_retouchformer_onnx.py --checkpoint build_models/gen_best.pth --output build_models/retouchformer.onnx
       - name: Tests
         run: pytest -q
       - name: Prepare third-party licenses
@@ -61,28 +61,18 @@ jobs:
           Invoke-WebRequest -Uri "https://www.apache.org/licenses/LICENSE-2.0.txt" -OutFile LICENSE-APACHE-2.0.txt
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/yakhyo/face-parsing/main/LICENSE" -OutFile LICENSE-BISENET-MIT.txt
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE" -OutFile LICENSE-ONNXRUNTIME-MIT.txt
-      - name: Publish versioned ONNX model and checksum
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Decompress and verify ABPN LiteRT models
         shell: pwsh
         run: |
-          $model = "build_models/retouchformer.onnx"
-          $hash = (Get-FileHash $model -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -Path build_models/retouchformer.onnx.sha256 -Value "$hash  retouchformer.onnx" -NoNewline
-          gh release view retouchformer-onnx-v1 --repo $env:GITHUB_REPOSITORY 2>$null
-          if ($LASTEXITCODE -ne 0) { gh release create retouchformer-onnx-v1 --repo $env:GITHUB_REPOSITORY --title "RetouchFormer ONNX v1" --notes "Generated from the pinned official checkpoint by the verified HumanPro ONNX export workflow." }
-          gh release upload retouchformer-onnx-v1 $model build_models/retouchformer.onnx.sha256 --repo $env:GITHUB_REPOSITORY --clobber
-          if ($LASTEXITCODE -ne 0) { throw "Failed to publish RetouchFormer ONNX release assets" }
-      - name: Upload standalone RetouchFormer ONNX model
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: RetouchFormer-ONNX
-          path: |
-            build_models/retouchformer.onnx
-            build_models/retouchformer.onnx.sha256
-          if-no-files-found: error
+          python -c "import gzip,pathlib; p=pathlib.Path('build_models'); [(pathlib.Path(p/(n[:-3])).write_bytes(gzip.decompress((p/n).read_bytes()))) for n in ('skin-smooth-512-gpu.tflite.gz','skin-blemish-768-gpu.tflite.gz')]"
+          $models = @(
+            @{ file = "skin-smooth-512-gpu.tflite"; sha = "c50b14b594f5136bccbf35ff11ea20c075f681ad4d088ecbc24466cdab52b043" },
+            @{ file = "skin-blemish-768-gpu.tflite"; sha = "8dce541ec9c75fec40e85433832b4c781b9b7d7f23dfcbc93635bd222fdccfc5" }
+          )
+          foreach ($model in $models) {
+            $actual = (Get-FileHash (Join-Path "build_models" $model.file) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $model.sha) { throw "ABPN SHA-256 mismatch for $($model.file): $actual" }
+          }
       - name: Package
         shell: pwsh
         run: |
@@ -90,18 +80,16 @@ jobs:
           Copy-Item build_models/face_landmarker.task runtime_models/face_landmarker.task
           Copy-Item build_models/selfie_segmenter.tflite runtime_models/selfie_segmenter.tflite
           Copy-Item build_models/resnet18_v2.onnx runtime_models/resnet18_v2.onnx
+          Copy-Item build_models/skin-smooth-512-gpu.tflite runtime_models/skin-smooth-512-gpu.tflite
+          Copy-Item build_models/skin-blemish-768-gpu.tflite runtime_models/skin-blemish-768-gpu.tflite
           pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-all onnxruntime --collect-submodules mediapipe.tasks --hidden-import ai_edge_litert.interpreter --exclude-module torch --exclude-module torchvision --exclude-module einops --exclude-module tkinter --add-data "runtime_models;models" src/humanpro/__main__.py
-          $requiredModels = @("face_landmarker.task", "selfie_segmenter.tflite", "resnet18_v2.onnx")
+          $requiredModels = @("face_landmarker.task", "selfie_segmenter.tflite", "resnet18_v2.onnx", "skin-smooth-512-gpu.tflite", "skin-blemish-768-gpu.tflite")
           foreach ($modelName in $requiredModels) {
             $matches = Get-ChildItem dist/HumanPro -Recurse -File -Filter $modelName
             if ($matches.Count -lt 1) { throw "Missing runtime model in package: $modelName" }
           }
           $torch = Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Name -match '^(torch|torchvision|c10|torch_cpu|torch_cuda).*\.(dll|pyd)$' }
           if ($torch.Count -gt 0) { throw "PyTorch runtime binaries must not be bundled" }
-          $checkpoint = Get-ChildItem dist/HumanPro -Recurse -File -Filter gen_best.pth
-          if ($checkpoint.Count -gt 0) { throw "RetouchFormer checkpoint must not be bundled" }
-          $onnx = Get-ChildItem dist/HumanPro -Recurse -File -Filter retouchformer.onnx
-          if ($onnx.Count -gt 0) { throw "RetouchFormer ONNX weights must be downloaded on first AI use" }
           Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Name -like "libLiteRtWebGpuAccelerator.dll" -or $_.Name -like "opencv_videoio_ffmpeg*.dll" } | Remove-Item -Force
           New-Item -ItemType Directory -Force dist/HumanPro/LICENSES | Out-Null
           Copy-Item LICENSE-APACHE-2.0.txt dist/HumanPro/LICENSES/Apache-2.0.txt
@@ -120,6 +108,16 @@ jobs:
           if ($process.ExitCode -ne 0) {
             throw "Packaged MediaPipe and BiSeNet self-test failed (exit $($process.ExitCode))"
           }
+      - name: Test packaged ABPN model inference
+        shell: pwsh
+        run: |
+          $env:HUMANPRO_ABPN_SELF_TEST_REPORT = Join-Path $env:RUNNER_TEMP "humanpro-abpn-runtime-selftest.txt"
+          $process = Start-Process -FilePath (Resolve-Path "dist/HumanPro/HumanPro.exe") -ArgumentList "--self-test-abpn-runtime" -Wait -PassThru
+          if (-not (Test-Path $env:HUMANPRO_ABPN_SELF_TEST_REPORT)) {
+            throw "Packaged ABPN self-test did not create its report (process exit $($process.ExitCode))"
+          }
+          Get-Content $env:HUMANPRO_ABPN_SELF_TEST_REPORT
+          if ($process.ExitCode -ne 0) { throw "Packaged ABPN inference failed (exit $($process.ExitCode))" }
       - name: Zip portable build
         shell: pwsh
         run: |

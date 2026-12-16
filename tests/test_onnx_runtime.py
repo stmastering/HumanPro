@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from humanpro.onnx_runtime import create_session, session_configuration
+from humanpro.onnx_runtime import create_session, runtime_diagnostics, session_configuration
 
 
 class _Options:
@@ -64,3 +64,59 @@ def test_session_retries_on_cpu_when_directml_initialization_fails():
         ["CPUExecutionProvider"],
     ]
     assert session.get_providers() == ["CPUExecutionProvider"]
+
+
+
+def test_run_inference_serializes_calls_across_threads():
+    from threading import Event, Lock, Thread
+    from time import sleep
+
+    from humanpro.onnx_runtime import run_inference
+
+    class Session:
+        def __init__(self):
+            self.guard = Lock()
+            self.active = 0
+            self.max_active = 0
+
+        def run(self, outputs, inputs):
+            with self.guard:
+                self.active += 1
+                self.max_active = max(self.max_active, self.active)
+            sleep(0.02)
+            with self.guard:
+                self.active -= 1
+            return ["ok"]
+
+    session = Session()
+    start = Event()
+
+    def invoke():
+        start.wait()
+        run_inference(session, ["output"], {"input": 1})
+
+    threads = [Thread(target=invoke) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    start.set()
+    for thread in threads:
+        thread.join()
+
+    assert session.max_active == 1
+
+
+
+def test_run_inference_records_bounded_timing_diagnostics():
+    from humanpro.onnx_runtime import run_inference
+
+    class Session:
+        def run(self, outputs, inputs):
+            return ["ok"]
+
+    before = runtime_diagnostics()["inference_count"]
+    assert run_inference(Session(), ["output"], {"input": 1}) == ["ok"]
+    diagnostics = runtime_diagnostics()
+
+    assert diagnostics["inference_count"] == min(before + 1, 100)
+    assert diagnostics["recent_inference_seconds"]
+    assert diagnostics["recent_inference_seconds"][-1] >= 0
