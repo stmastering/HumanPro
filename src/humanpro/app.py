@@ -347,6 +347,33 @@ class BatchWorker(QThread):
         self.finished_ok.emit(succeeded, failed, state)
 
 
+class RetouchFormerPreviewWorker(QThread):
+    completed = Signal(int, object)
+    failed = Signal(int, str)
+
+    def __init__(self, image: np.ndarray, mask: np.ndarray, generation: int) -> None:
+        super().__init__()
+        self.image = image
+        self.mask = mask
+        self.generation = generation
+
+    def run(self) -> None:
+        masker = None
+        try:
+            masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
+            boxes = masker.face_boxes(self.image)
+            if not boxes:
+                raise RuntimeError("RetouchFormer: лица не обнаружены.")
+            engine = RetouchFormerEngine()
+            result = engine.retouch(self.image, self.mask, boxes, strength=1.0)
+            self.completed.emit(self.generation, result)
+        except (RuntimeError, OSError, ValueError, ImportError, cv2.error) as exc:
+            self.failed.emit(self.generation, str(exc))
+        finally:
+            if masker is not None:
+                masker.close()
+
+
 class ExportWorker(QThread):
     finished_ok = Signal(str)
     failed = Signal(str)
