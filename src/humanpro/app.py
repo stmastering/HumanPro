@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QProgressBar,
     QSlider,
     QVBoxLayout,
     QWidget,
@@ -79,13 +80,13 @@ class ZoomableImageLabel(QLabel):
     body_frame_changed = Signal(float, float)
 
     def __init__(self) -> None:
-        super().__init__("Добавьте фотографию")
+        super().__init__("УМНАЯ РЕТУШЬ\n\nПросто перетащи фотографию или добавь в папку.")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMinimumSize(640, 480)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self.setScaledContents(False)
-        self.setStyleSheet("QLabel { background: #171717; color: #888888; border: 1px solid #414141; }")
+        self.setStyleSheet("QLabel { background: #171717; color: #eeeeee; border: 1px solid #414141; font-size: 25px; font-weight: 600; }")
         self.source_pixmap: QPixmap | None = None
         self.zoom = 1.0
         self.offset = QPointF(0.0, 0.0)
@@ -351,6 +352,7 @@ class BatchWorker(QThread):
 
 
 class RetouchFormerPreviewWorker(QThread):
+    progress = Signal(int, int)
     completed = Signal(int, object)
     failed = Signal(int, str)
 
@@ -363,12 +365,16 @@ class RetouchFormerPreviewWorker(QThread):
     def run(self) -> None:
         masker = None
         try:
+            self.progress.emit(5, 100)
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
             boxes = masker.face_boxes(self.image)
             if not boxes:
-                raise RuntimeError("RetouchFormer: лица не обнаружены.")
+                raise RuntimeError("Retuch-AI: лица не обнаружены.")
+            self.progress.emit(25, 100)
             engine = get_retouchformer_engine()
+            self.progress.emit(65, 100)
             result = engine.retouch(self.image, self.mask, boxes, strength=1.0)
+            self.progress.emit(100, 100)
             self.completed.emit(self.generation, result)
         except Exception as exc:  # noqa: BLE001 - report model/runtime failures to the UI
             self.failed.emit(self.generation, f"{type(exc).__name__}: {exc}")
@@ -487,9 +493,9 @@ class HumanProWindow(QMainWindow):
         self.preview = ZoomableImageLabel()
         self.preview.body_frame_changed.connect(self._set_body_frame)
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
-        self.queue_count = QLabel("МАСКА  /  0 ФОТО")
+        self.queue_count = QLabel("0 ФОТО")
         self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;letter-spacing:1px;padding:3px 4px;")
-        self.queue = BatchGrid()
+        self.ai_progress = QProgressBar()\n        self.ai_progress.setRange(0, 100)\n        self.ai_progress.setValue(0)\n        self.ai_progress.setTextVisible(False)\n        self.ai_progress.setFixedHeight(5)\n        self.ai_progress.setStyleSheet("QProgressBar { background:#383838; border:0; border-radius:2px; } QProgressBar::chunk { background:#d97732; border-radius:2px; }")\n        self.ai_progress.hide()\n        self.queue = BatchGrid()
         self.queue.setMinimumHeight(166)
         self.queue.setMaximumHeight(166)
         self.queue.files_dropped.connect(self._add_batch_paths)
@@ -523,8 +529,8 @@ class HumanProWindow(QMainWindow):
         self.strength.setRange(0, 100)
         self.strength.setValue(35)
         self.strength.valueChanged.connect(self._schedule_render)
-        self.ai_toggle = QCheckBox("RetouchFormer AI")
-        self.ai_toggle.setToolTip("Нейросетевая ретушь RetouchFormer (PyTorch, checkpoint 690 МБ)")
+        self.ai_toggle = QCheckBox("Retuch-AI")
+        self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
         self.ai_toggle.toggled.connect(self._toggle_ai)
 
         self.open_button = QPushButton("Открыть фото")
@@ -652,7 +658,7 @@ class HumanProWindow(QMainWindow):
             self.queue.addItem(item)
 
 
-        self.queue_count.setText(f"МАСКА  /  {len(self.batch_files)} ФОТО")
+        self.queue_count.setText(f"{len(self.batch_files)} ФОТО")
         self._highlight_queue_selection()
         self._update_run_state()
         if added:
@@ -680,7 +686,7 @@ class HumanProWindow(QMainWindow):
         else:
             self.queue.setCurrentRow(-1)
         self._sync_batch_order()
-        self.status.setText(f"МАСКА  /  {len(self.batch_files)} ФОТО")
+        self.status.setText(f"{len(self.batch_files)} ФОТО")
 
     def _thumbnail_ready(self, filename: str, image: QImage, width: int, height: int) -> None:
         for index in range(self.queue.count()):
@@ -898,15 +904,15 @@ class HumanProWindow(QMainWindow):
             return
         if self.ai_worker is not None and self.ai_worker.isRunning():
             return
-        self.status.setText("RetouchFormer: загрузка весов и обработка лиц…")
+        self.ai_progress.setValue(0)\n        self.ai_progress.show()
         self.ai_worker = RetouchFormerPreviewWorker(
             self.preview_original.copy(), self.preview_mask.copy(), self.preview_generation
         )
-        self.ai_worker.completed.connect(self._ai_preview_ready)
+        self.ai_worker.progress.connect(self._ai_progress_update)\n        self.ai_worker.completed.connect(self._ai_preview_ready)
         self.ai_worker.failed.connect(self._ai_preview_failed)
         self.ai_worker.start()
 
-    def _ai_preview_ready(self, generation: int, result: np.ndarray) -> None:
+    def _ai_progress_update(self, value: int, maximum: int) -> None:\n        self.ai_progress.setRange(0, maximum)\n        self.ai_progress.setValue(value)\n\n    def _ai_preview_ready(self, generation: int, result: np.ndarray) -> None:
         if generation != self.preview_generation:
             return
         self.preview_ai = result
