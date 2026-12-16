@@ -176,7 +176,9 @@ def retouch_image_tiled(
     if tile_size < 64:
         raise ValueError("tile_size must be at least 64")
 
-    amount = float(np.clip(strength, 0, 100)) / 100.0
+    # Keep export intensity identical to the interactive preview (which
+    # applies the same 8% perceptual-strength compensation).
+    amount = min(1.0, float(np.clip(strength, 0, 100)) / 100.0 * 1.08)
     if amount == 0.0 or not np.any(mask):
         if progress:
             progress(1, 1)
