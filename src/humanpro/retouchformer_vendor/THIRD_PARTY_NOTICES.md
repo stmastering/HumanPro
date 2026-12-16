@@ -4,7 +4,7 @@ The files in this directory are adapted from the RetouchFormer AAAI 2024
 research implementation:
 
 - Upstream: https://github.com/Davidcoach/RetouchFormer_AAAI_24
-- Paper: Wen Xue et al., "RetouchFormer: ..." (AAAI 2024).
+- Publication: RetouchFormer, AAAI 2024 (see the upstream repository for the paper citation).
 - The project maintainer has confirmed that permission from the authors was
   obtained for this non-commercial research integration. The permission record
   should be retained with the research project.
