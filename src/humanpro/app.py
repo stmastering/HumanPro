@@ -38,6 +38,7 @@ from humanpro.image_ops import (
     soften_image,
 )
 from humanpro.model_manager import download_asset
+from humanpro.retouchformer import RetouchFormerEngine
 from humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
@@ -385,9 +386,11 @@ class ExportWorker(QThread):
         strength: int,
         body_operations: list[dict[str, object]],
         lock_background: bool,
+        use_retouchformer: bool = False,
     ) -> None:
         super().__init__()
         self.image = image
+        self.use_retouchformer = use_retouchformer
         self.destination = destination
         self.strength = strength
         self.body_operations = body_operations
@@ -399,7 +402,13 @@ class ExportWorker(QThread):
         try:
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
             face_mask = prepare_mask(self.image, masker, None)
-            result = retouch_image_tiled(self.image, face_mask, self.strength)
+            if self.use_retouchformer:
+                boxes = masker.face_boxes(self.image)
+                result = RetouchFormerEngine().retouch(
+                    self.image, face_mask, boxes, strength=self.strength / 100.0
+                )
+            else:
+                result = retouch_image_tiled(self.image, face_mask, self.strength)
             if self.body_operations:
                 segmenter = LiteRTPersonSegmenter(
                     download_asset("selfie_segmentation")
@@ -437,6 +446,8 @@ class HumanProWindow(QMainWindow):
         self.preview_mask: np.ndarray | None = None
         self.preview_person_mask: np.ndarray | None = None
         self.preview_smooth: np.ndarray | None = None
+        self.preview_ai: np.ndarray | None = None
+        self.ai_worker: RetouchFormerPreviewWorker | None = None
         self.body_operations: list[dict[str, object]] = []
         self.image_path: Path | None = None
         self.show_original = False
@@ -510,6 +521,9 @@ class HumanProWindow(QMainWindow):
         self.strength.setRange(0, 100)
         self.strength.setValue(35)
         self.strength.valueChanged.connect(self._schedule_render)
+        self.ai_toggle = QCheckBox("RetouchFormer AI")
+        self.ai_toggle.setToolTip("Нейросетевая ретушь RetouchFormer (PyTorch, checkpoint 690 МБ)")
+        self.ai_toggle.toggled.connect(self._toggle_ai)
 
         self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
@@ -533,6 +547,7 @@ class HumanProWindow(QMainWindow):
         for button in (self.open_button,):
             top.addWidget(button)
         top.addStretch(1)
+        top.addWidget(self.ai_toggle)
         top.addWidget(QLabel("Сила ретуши"))
         top.addWidget(self.strength, 1)
         top.addWidget(self.mask_button)
@@ -744,6 +759,8 @@ class HumanProWindow(QMainWindow):
         self.body_clear_button.setEnabled(False)
         self.preview_result = None
         self.preview_smooth = None
+        self.preview_ai = None
+        self.ai_toggle.setChecked(False)
         self.show_mask = False
         self.mask_button.setChecked(False)
         self.compare_button.setChecked(True)
@@ -869,6 +886,37 @@ class HumanProWindow(QMainWindow):
             return
         super().keyPressEvent(event)
 
+    def _toggle_ai(self, enabled: bool) -> None:
+        if not enabled:
+            self.render()
+            return
+        if self.preview_original is None or self.preview_mask is None:
+            self.status.setText("Сначала дождитесь анализа фотографии.")
+            self.ai_toggle.setChecked(False)
+            return
+        if self.ai_worker is not None and self.ai_worker.isRunning():
+            return
+        self.status.setText("RetouchFormer: загрузка весов и обработка лиц…")
+        self.ai_worker = RetouchFormerPreviewWorker(
+            self.preview_original.copy(), self.preview_mask.copy(), self.preview_generation
+        )
+        self.ai_worker.completed.connect(self._ai_preview_ready)
+        self.ai_worker.failed.connect(self._ai_preview_failed)
+        self.ai_worker.start()
+
+    def _ai_preview_ready(self, generation: int, result: np.ndarray) -> None:
+        if generation != self.preview_generation:
+            return
+        self.preview_ai = result
+        self.render()
+        self.status.setText("RetouchFormer AI • предварительный просмотр готов")
+
+    def _ai_preview_failed(self, generation: int, message: str) -> None:
+        if generation == self.preview_generation:
+            self.ai_toggle.setChecked(False)
+            self.status.setText(f"RetouchFormer недоступен: {message}")
+            QMessageBox.warning(self, "RetouchFormer", message)
+
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
 
@@ -877,8 +925,9 @@ class HumanProWindow(QMainWindow):
             return
         if self.preview_mask is None or self.preview_smooth is None:
             return
+        base = self.preview_ai if self.ai_toggle.isChecked() and self.preview_ai is not None else self.preview_smooth
         self.preview_result = blend_masked_preview(
-            self.preview_original, self.preview_smooth, self.preview_mask,
+            self.preview_original, base, self.preview_mask,
             self.strength.value(),
         )
         if self.body_operations and self.preview_person_mask is not None:
@@ -942,6 +991,7 @@ class HumanProWindow(QMainWindow):
         self.export_button.setEnabled(False)
         self.run_button.setEnabled(False)
         self.strength.setEnabled(False)
+        self.ai_toggle.setEnabled(False)
         self.body_toggle.setEnabled(False)
         self.body_strength.setEnabled(False)
         self.lock_background.setEnabled(False)
@@ -954,6 +1004,7 @@ class HumanProWindow(QMainWindow):
             self.strength.value(),
             [dict(operation) for operation in self.body_operations],
             self.lock_background.isChecked(),
+            use_retouchformer=self.ai_toggle.isChecked(),
         )
         self.export_worker.finished_ok.connect(self._export_succeeded)
         self.export_worker.failed.connect(self._export_failed)
@@ -964,6 +1015,7 @@ class HumanProWindow(QMainWindow):
         self.queue.setEnabled(True)
         self.export_button.setEnabled(self.original is not None)
         self.strength.setEnabled(True)
+        self.ai_toggle.setEnabled(True)
         self._update_run_state()
         body_available = self.preview_person_mask is not None
         self.body_toggle.setEnabled(body_available)
