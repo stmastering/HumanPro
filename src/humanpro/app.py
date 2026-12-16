@@ -832,7 +832,7 @@ class HumanProWindow(QMainWindow):
         self.preview_original = (
             cv2.resize(image, (round(width * scale), round(height * scale)),
                        interpolation=cv2.INTER_AREA)
-            if scale < 1.0 else image.copy()
+            if scale < 1.0 else self.original
         )
         self._show(self.preview_original)
         self.preview_mask = None
@@ -889,7 +889,7 @@ class HumanProWindow(QMainWindow):
         self.status.setText(
             f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
         )
-        self.preview_worker = PreviewWorker(self.preview_original.copy(), generation)
+        self.preview_worker = PreviewWorker(self.preview_original, generation)
         self.preview_workers.append(self.preview_worker)
         self.preview_worker.completed.connect(self._preview_ready)
         self.preview_worker.body_mask_ready.connect(self._body_mask_ready)
