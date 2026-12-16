@@ -3,7 +3,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QListView, QListWidgetItem
 
@@ -77,7 +77,7 @@ def test_filmstrip_paints_thumbnail_from_item_data(qt_app):
     rendered = QImage(queue.viewport().size(), QImage.Format.Format_ARGB32)
     rendered.fill(Qt.GlobalColor.transparent)
     painter = QPainter(rendered)
-    queue.viewport().render(painter)
+    queue.viewport().render(painter, QPoint())
     painter.end()
     assert any(
         rendered.pixelColor(x, y).red() > 180
