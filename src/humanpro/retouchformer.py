@@ -126,7 +126,7 @@ class RetouchFormerEngine:
             if progress is not None:
                 progress(face_index, len(face_boxes))
 
-        return np.clip(result, 0, 255).astype(np.uint8)
+        return result
 
 
 @lru_cache(maxsize=1)
