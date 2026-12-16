@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from humanpro.abpn import get_abpn_engine
 from humanpro.batch_grid import (
     CELL_SIZE,
     THUMBNAIL_ROLE,
@@ -31,7 +32,6 @@ from humanpro.batch_grid import (
     ThumbnailWorker,
     collect_image_paths,
 )
-from humanpro.abpn import get_abpn_engine
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import blend_masked_preview
 from humanpro.model_manager import download_asset
