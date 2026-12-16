@@ -61,25 +61,15 @@ RASTER_FILTER = "Photos (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"
 
 def prepare_mask(image: np.ndarray, masker: FaceMasker,
                  segmenter: LiteRTPersonSegmenter | None) -> np.ndarray:
-    height, width = image.shape[:2]
-    scale = min(1.0, 1280.0 / max(width, height))
-    proxy = (
-        cv2.resize(
-            image, (round(width * scale), round(height * scale)),
-            interpolation=cv2.INTER_AREA,
-        )
-        if scale < 1.0 else image
-    )
+    # Keep the original resolution: FaceMasker performs its own full-frame
+    # scaling and overlapping-tile detection for small faces in group photos.
     try:
-        mask = build_portrait_mask(proxy, masker, segmenter)
+        return build_portrait_mask(image, masker, segmenter)
     except (RuntimeError, ValueError, cv2.error):
         if segmenter is None:
             raise
         # A broken optional person segmenter must not disable face retouch.
-        mask = build_portrait_mask(proxy, masker, None)
-    if proxy is image:
-        return mask
-    return cv2.resize(mask, (width, height), interpolation=cv2.INTER_LINEAR)
+        return build_portrait_mask(image, masker, None)
 
 
 class ZoomableImageLabel(QLabel):
