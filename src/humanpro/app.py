@@ -317,6 +317,8 @@ class BatchWorker(QThread):
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
             engine = get_retouchformer_engine()
         except (RuntimeError, OSError, ValueError, cv2.error):
+            if masker is not None:
+                masker.close()
             failed += len(self.files)
             self.finished_ok.emit(0, failed, "failed: AI runtime unavailable")
             return
