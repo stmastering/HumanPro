@@ -143,3 +143,22 @@ def test_skin_alpha_selects_all_skin_and_softens_outer_ears():
     assert alpha[0, 8] == pytest.approx(0.28)
     for protected in (2, 3, 4, 5, 6, 9, 11, 12, 13, 15, 16, 17, 18):
         assert alpha[0, protected] == 0.0
+
+
+
+def test_group_face_detector_uses_overlapping_tiles_for_wide_images():
+    assert FaceMasker._tile_starts(900, 1024) == [0]
+    starts = FaceMasker._tile_starts(2048, 1024)
+    assert starts == [0, 768, 1024]
+    assert all(
+        right <= left + 1024
+        for left, right in zip(starts, starts[1:])
+    )
+
+
+def test_group_face_detector_deduplicates_overlapping_face_boxes():
+    first = (0.10, 0.15, 0.28, 0.40)
+    same_face_from_adjacent_tile = (0.11, 0.16, 0.29, 0.41)
+    different_face = (0.55, 0.15, 0.73, 0.40)
+    assert FaceMasker._box_iou(first, same_face_from_adjacent_tile) > 0.7
+    assert FaceMasker._box_iou(first, different_face) == 0.0
