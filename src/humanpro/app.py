@@ -895,18 +895,15 @@ class HumanProWindow(QMainWindow):
             return
         self.preview_mask = mask
         self.preview_boxes = boxes
-        self.preview_person_mask = person_mask
+        self.preview_person_mask = None
         self._cache_preview_state()
         self.ai_toggle.setEnabled(bool(np.any(mask)))
-        self.body_toggle.setEnabled(person_mask is not None)
+        self.body_toggle.setEnabled(False)
         self.compare_button.setEnabled(True)
         if np.any(mask):
             self.ai_toggle.setChecked(True)
             self._toggle_ai(True)
-            if person_mask is None:
-                self.status.setText("AI-ретушь запускается • загружается сегментация тела…")
-            else:
-                self.status.setText(f"AI-ретушь • {self.image_path.name if self.image_path else ''}")
+            self.status.setText("AI-ретушь запускается…")
         else:
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
 
