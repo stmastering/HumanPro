@@ -93,6 +93,7 @@ class ZoomableImageLabel(QLabel):
         self.dragging = False
         self.last_mouse = QPointF()
         self.scaled_pixmap: QPixmap | None = None
+        self.processed_border = False
         self.body_edit_enabled = False
         self.body_frame = [0.30, 0.12, 0.70, 0.92]
         self.frame_drag: str | None = None
@@ -146,6 +147,10 @@ class ZoomableImageLabel(QLabel):
             super().paintEvent(event)
             return
         painter.drawPixmap(image_rect.topLeft(), self.scaled_pixmap)
+        if self.processed_border:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor("#39c96b"), 3))
+            painter.drawRoundedRect(image_rect.adjusted(1.5, 1.5, -1.5, -1.5), 3, 3)
         if self.body_edit_enabled:
             left = image_rect.left() + self.body_frame[0] * image_rect.width()
             right = image_rect.left() + self.body_frame[2] * image_rect.width()
@@ -426,8 +431,9 @@ class ExportWorker(QThread):
                     result, person_mask, self.body_operations,
                     lock_background=self.lock_background,
                 )
-            extension = self.destination.suffix.lower() or ".png"
-            success, encoded_output = cv2.imencode(extension, result)
+            extension = self.destination.suffix.lower() or ".jpg"
+            params = [cv2.IMWRITE_JPEG_QUALITY, 95] if extension in (".jpg", ".jpeg") else []
+            success, encoded_output = cv2.imencode(extension, result, params)
             if not success:
                 raise OSError("Не удалось закодировать файл")
             encoded_output.tofile(str(self.destination))
@@ -502,6 +508,12 @@ class HumanProWindow(QMainWindow):
         self.ai_progress.setFixedHeight(5)
         self.ai_progress.setStyleSheet("QProgressBar { background:#383838; border:0; border-radius:2px; } QProgressBar::chunk { background:#d97732; border-radius:2px; }")
         self.ai_progress.hide()
+        self.preview_frame = QWidget()
+        preview_layout = QVBoxLayout(self.preview_frame)
+        preview_layout.setContentsMargins(0, 0, 0, 0)
+        preview_layout.setSpacing(0)
+        preview_layout.addWidget(self.ai_progress)
+        preview_layout.addWidget(self.preview)
         self.queue = BatchGrid()
         self.queue.setMinimumHeight(166)
         self.queue.setMaximumHeight(166)
@@ -536,7 +548,10 @@ class HumanProWindow(QMainWindow):
         self.strength.setRange(0, 100)
         self.strength.setValue(35)
         self.strength.valueChanged.connect(self._schedule_render)
-        self.ai_toggle = QCheckBox("Retuch-AI")
+        self.ai_toggle = QPushButton("AI")
+        self.ai_toggle.setCheckable(True)
+        self.ai_toggle.setEnabled(False)
+        self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
         self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
         self.ai_toggle.toggled.connect(self._toggle_ai)
 
@@ -580,7 +595,7 @@ class HumanProWindow(QMainWindow):
         top.addWidget(self.run_button)
 
         center = QHBoxLayout()
-        center.addWidget(self.preview, 1)
+        center.addWidget(self.preview_frame, 1)
 
         layout = QVBoxLayout()
         layout.addLayout(top)
@@ -692,8 +707,44 @@ class HumanProWindow(QMainWindow):
             self.queue.setCurrentRow(min(row, self.queue.count() - 1))
         else:
             self.queue.setCurrentRow(-1)
+            self._clear_active_photo()
         self._sync_batch_order()
         self.status.setText(f"{len(self.batch_files)} ФОТО")
+
+    def _clear_active_photo(self) -> None:
+        self.preview_generation += 1
+        for worker in self.preview_workers:
+            worker.cancel()
+        self.original = None
+        self.preview_original = None
+        self.preview_result = None
+        self.preview_mask = None
+        self.preview_person_mask = None
+        self.preview_smooth = None
+        self.preview_ai = None
+        self.image_path = None
+        self.body_operations.clear()
+        self.show_original = False
+        self.show_mask = False
+        self.preview.zoom = 1.0
+        self.preview.offset = QPointF(0.0, 0.0)
+        self.preview.processed_border = False
+        self.preview.set_image(QPixmap())
+        self.ai_progress.hide()
+        self.ai_toggle.blockSignals(True)
+        self.ai_toggle.setChecked(False)
+        self.ai_toggle.setEnabled(False)
+        self.ai_toggle.blockSignals(False)
+        self.mask_button.setChecked(False)
+        self.mask_button.setEnabled(False)
+        self.compare_button.setChecked(True)
+        self.compare_button.setEnabled(False)
+        self.export_button.setEnabled(False)
+        self.body_toggle.setChecked(False)
+        self.body_toggle.setEnabled(False)
+        self.body_undo_button.setEnabled(False)
+        self.body_clear_button.setEnabled(False)
+        self.status.setText("Готово • добавьте фотографию")
 
     def _thumbnail_ready(self, filename: str, image: QImage, width: int, height: int) -> None:
         for index in range(self.queue.count()):
@@ -754,6 +805,8 @@ class HumanProWindow(QMainWindow):
     def _load_image_array(self, path: Path, image: np.ndarray) -> None:
         self.preview.zoom = 1.0
         self.preview.offset = QPointF(0.0, 0.0)
+        self.preview.processed_border = False
+        self.ai_progress.hide()
         self.original = np.ascontiguousarray(image)
         self.image_path = path
         self.show_original = False
@@ -775,7 +828,9 @@ class HumanProWindow(QMainWindow):
         self.preview_result = None
         self.preview_smooth = None
         self.preview_ai = None
+        self.preview.processed_border = False
         self.ai_toggle.setChecked(False)
+        self.ai_toggle.setEnabled(False)
         self.show_mask = False
         self.mask_button.setChecked(False)
         self.compare_button.setChecked(True)
@@ -803,6 +858,7 @@ class HumanProWindow(QMainWindow):
             return
         self.preview_mask = mask
         self.preview_person_mask = person_mask
+        self.ai_toggle.setEnabled(bool(np.any(mask)))
         self.preview_smooth = smooth
         self.body_toggle.setEnabled(person_mask is not None)
         self.compare_button.setEnabled(True)
@@ -929,14 +985,20 @@ class HumanProWindow(QMainWindow):
         if generation != self.preview_generation:
             return
         self.preview_ai = result
+        self.ai_progress.hide()
+        self.preview.processed_border = True
+        self.preview.update()
         self.render()
-        self.status.setText("Retuch-AI • предварительный просмотр готов")
+        self.status.setText("AI • обработка завершена")
 
     def _ai_preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
             self.ai_toggle.setChecked(False)
-            self.status.setText(f"Retuch-AI недоступен: {message}")
-            QMessageBox.warning(self, "Retuch-AI", message)
+            self.ai_progress.hide()
+            self.preview.processed_border = False
+            self.preview.update()
+            self.status.setText(f"AI недоступен: {message}")
+            QMessageBox.warning(self, "AI", message)
 
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
@@ -1003,13 +1065,13 @@ class HumanProWindow(QMainWindow):
             return
         filename, selected_filter = QFileDialog.getSaveFileName(
             self, "Экспорт фото",
-            str(self.image_path.with_name(f"{self.image_path.stem}_humanpro.png")),
-            "PNG (*.png);;JPEG (*.jpg *.jpeg);;TIFF (*.tif *.tiff)"
+            str(self.image_path.with_name(f"{self.image_path.stem}_humanpro.jpg")),
+            "JPEG (*.jpg *.jpeg);;PNG (*.png);;TIFF (*.tif *.tiff)"
         )
         if not filename:
             return
         if not Path(filename).suffix:
-            filename += ".png" if "PNG" in selected_filter else ".jpg"
+            filename += ".jpg" if "JPEG" in selected_filter else (".tif" if "TIFF" in selected_filter else ".png")
 
         self.open_button.setEnabled(False)
         self.queue.setEnabled(False)
