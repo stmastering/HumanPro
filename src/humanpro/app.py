@@ -826,21 +826,26 @@ class HumanProWindow(QMainWindow):
         self.body_clear_button.setEnabled(False)
         self.preview_result = None
         self.preview_smooth = None
-        self.preview_ai = None
-        self.preview.processed_border = False
+        self.preview.processed_border = cached is not None
         self.strength.blockSignals(True)
         self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 70))
         self.strength.blockSignals(False)
+        self.ai_toggle.blockSignals(True)
         self.ai_toggle.setChecked(True)
-        self.ai_toggle.setEnabled(False)
+        self.ai_toggle.setEnabled(cached is not None)
+        self.ai_toggle.blockSignals(False)
         self.show_mask = False
         self.compare_button.setChecked(True)
         self.export_button.setEnabled(True)
-        self.compare_button.setEnabled(False)
-        for worker in self.preview_workers:
-            worker.cancel()
+        self.compare_button.setEnabled(cached is not None)
         self.preview_generation += 1
         generation = self.preview_generation
+        if cached is not None:
+            self.render()
+            self.status.setText(f"AI • результат из кеша • {path.name}")
+            return
+        for worker in self.preview_workers:
+            worker.cancel()
         self.status.setText(
             f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
         )
