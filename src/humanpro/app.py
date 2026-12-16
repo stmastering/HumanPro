@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from humanpro.batch_grid import (
     CELL_SIZE,
     THUMBNAIL_ROLE,
+    STRENGTH_ROLE,
     BatchGrid,
     ThumbnailWorker,
     collect_image_paths,
@@ -461,6 +462,7 @@ class HumanProWindow(QMainWindow):
         self.preview_person_mask: np.ndarray | None = None
         self.preview_smooth: np.ndarray | None = None
         self.preview_ai: np.ndarray | None = None
+        self.photo_ai_cache: dict[str, tuple[np.ndarray, np.ndarray]] = {}
         self.ai_worker: RetouchFormerPreviewWorker | None = None
         self.body_operations: list[dict[str, object]] = []
         self.image_path: Path | None = None
@@ -519,6 +521,7 @@ class HumanProWindow(QMainWindow):
         self.queue.setMaximumHeight(166)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.remove_requested.connect(self._remove_batch_photo)
+        self.queue.strength_changed.connect(self._thumbnail_strength_changed)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
         self.body_toggle = QCheckBox("Режим Reshape тела")
         self.body_toggle.setEnabled(False)
@@ -575,8 +578,7 @@ class HumanProWindow(QMainWindow):
             top.addWidget(button)
         top.addStretch(1)
         top.addWidget(self.ai_toggle)
-        top.addWidget(QLabel("Степень ретуши"))
-        top.addWidget(self.strength, 1)
+        self.strength.hide()  # Per-photo sliders are displayed under filmstrip thumbnails.
         top.addWidget(self.compare_button)
         top.addWidget(self.export_button)
 
@@ -673,6 +675,7 @@ class HumanProWindow(QMainWindow):
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, str(path))
             item.setSizeHint(CELL_SIZE)
+            item.setData(STRENGTH_ROLE, self.photo_strengths.get(str(resolved), 70))
             self.queue.addItem(item)
 
 
@@ -812,7 +815,9 @@ class HumanProWindow(QMainWindow):
             if scale < 1.0 else image.copy()
         )
         self._show(self.preview_original)
-        self.preview_mask = None
+        cached = self.photo_ai_cache.get(str(path.resolve()))
+        self.preview_mask = cached[0].copy() if cached is not None else None
+        self.preview_ai = cached[1].copy() if cached is not None else None
         self.preview_person_mask = None
         self.body_toggle.setChecked(False)
         self.body_toggle.setEnabled(False)
@@ -984,6 +989,10 @@ class HumanProWindow(QMainWindow):
         if generation != self.preview_generation:
             return
         self.preview_ai = result
+        if self.image_path is not None and self.preview_mask is not None:
+            self.photo_ai_cache[str(self.image_path.resolve())] = (
+                self.preview_mask.copy(), result.copy()
+            )
         self.ai_progress.hide()
         self.preview.processed_border = True
         self.preview.update()
@@ -1005,8 +1014,18 @@ class HumanProWindow(QMainWindow):
 
     def _strength_changed(self, value: int) -> None:
         if self.image_path is not None:
-            self.photo_strengths[str(self.image_path.resolve())] = value
+            key = str(self.image_path.resolve())
+            self.photo_strengths[key] = value
+            self.queue.set_photo_strength(str(self.image_path), value)
         self._schedule_render()
+
+    def _thumbnail_strength_changed(self, filename: str, value: int) -> None:
+        self.photo_strengths[str(Path(filename).resolve())] = value
+        if self.image_path is not None and self.image_path.resolve() == Path(filename).resolve():
+            self.strength.blockSignals(True)
+            self.strength.setValue(value)
+            self.strength.blockSignals(False)
+            self._schedule_render()
 
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
