@@ -266,34 +266,22 @@ class PreviewWorker(QThread):
 
     def run(self) -> None:
         masker = None
-        segmenter = None
         try:
             masker = FaceMasker(
                 download_asset("face_landmarker"), download_asset("face_parsing")
             )
             if self._cancel_requested:
                 return
-            # Face retouch is rendered first and does not wait for the body model.
+            # Body segmentation is an optional hidden feature. Do not load its
+            # second neural runtime for ordinary face-retouch previews.
             mask, boxes = masker.mask_and_boxes(self.image)
-            self.completed.emit(self.generation, mask, boxes)
-            if self._cancel_requested:
-                return
-            try:
-                segmenter = LiteRTPersonSegmenter(
-                    download_asset("selfie_segmentation")
-                )
-                person_mask = prepare_person_mask(self.image, segmenter)
-                if not self._cancel_requested:
-                    self.body_mask_ready.emit(self.generation, person_mask)
-            except (RuntimeError, OSError, ValueError, cv2.error) as exc:
-                self.body_mask_failed.emit(self.generation, str(exc))
+            if not self._cancel_requested:
+                self.completed.emit(self.generation, mask, boxes)
         except (RuntimeError, OSError, ValueError, cv2.error) as exc:
             self.failed.emit(self.generation, str(exc))
         finally:
             if masker is not None:
                 masker.close()
-            if segmenter is not None:
-                segmenter.close()
 
 class BatchWorker(QThread):
     progress = Signal(int, int, str)
@@ -836,6 +824,7 @@ class HumanProWindow(QMainWindow):
         )
         self._show(self.preview_original)
         self.preview_mask = None
+        self.preview_boxes = []
         self.preview_person_mask = None
         self.body_toggle.setChecked(False)
         self.body_toggle.setEnabled(False)
