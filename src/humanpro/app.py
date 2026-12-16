@@ -339,9 +339,11 @@ class BatchWorker(QThread):
                         raise ValueError("Unsupported or unreadable image")
                     mask = prepare_mask(image, masker, None)
                     result = retouch_image_tiled(image, mask, self.strength)
-                    destination = self.output_dir / f"{source_path.stem}_humanpro.png"
-                    extension = destination.suffix.lower() or ".png"
-                    success, encoded_output = cv2.imencode(extension, result)
+                    destination = self.output_dir / f"{source_path.stem}_humanpro.jpg"
+                    extension = destination.suffix.lower() or ".jpg"
+                    success, encoded_output = cv2.imencode(
+                        extension, result, [cv2.IMWRITE_JPEG_QUALITY, 95]
+                    )
                     if not success:
                         raise OSError("Could not encode output image")
                     encoded_output.tofile(str(destination))
