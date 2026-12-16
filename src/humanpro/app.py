@@ -560,7 +560,7 @@ class HumanProWindow(QMainWindow):
         self.photo_strengths: dict[str, int] = {}
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
-        self.strength.setValue(70)
+        self.strength.setValue(75)
         self.strength.valueChanged.connect(self._strength_changed)
         self.ai_toggle = QPushButton("AI-ретушь")
         self.ai_toggle.setCheckable(True)
@@ -853,7 +853,7 @@ class HumanProWindow(QMainWindow):
         self.current_preview_cache_key = self._preview_cache_key(path)
         self.queue.set_photo_progress(str(path), -1)
         self.strength.blockSignals(True)
-        self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 70))
+        self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 75))
         self.strength.blockSignals(False)
         self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
@@ -1052,13 +1052,15 @@ class HumanProWindow(QMainWindow):
         if self.image_path is not None:
             self.queue.set_photo_progress(
                 str(self.image_path), round(value / maximum * 100) if maximum else 0,
-                "AI-ретушь",
+                f"AI-ретушь • {value}%",
             )
 
     def _ai_preview_ready(self, generation: int, result: np.ndarray) -> None:
         if generation != self.preview_generation:
             return
         self.preview_ai = result
+        if self.image_path is not None:
+            self.queue.set_photo_progress(str(self.image_path), 100, "Готово")
         self._cache_preview_state()
         self.preview.processed_border = True
         self.preview.update()
