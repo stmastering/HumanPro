@@ -70,7 +70,9 @@ class RetouchFormerEngine:
             raise ValueError("RetouchFormer ожидает BGR изображение")
         if face_mask.shape != bgr.shape[:2]:
             raise ValueError("Размер маски лица не совпадает с изображением")
-        amount = float(np.clip(strength, 0.0, 1.0))
+        # A restrained 8% lift makes blemish cleanup more visible while
+        # preserving the slider's full 0-100 range and natural skin detail.
+        amount = float(np.clip(strength * 1.08, 0.0, 1.0))
         if amount <= 0.0 or not face_boxes:
             return bgr.copy()
 
