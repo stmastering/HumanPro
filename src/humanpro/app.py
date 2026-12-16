@@ -32,12 +32,7 @@ from humanpro.batch_grid import (
     collect_image_paths,
 )
 from humanpro.body_warp import apply_body_warp
-from humanpro.image_ops import (
-    blend_masked_preview,
-    overlay_mask_film,
-    retouch_image_tiled,
-    soften_image,
-)
+from humanpro.image_ops import blend_masked_preview
 from humanpro.model_manager import download_asset
 from humanpro.portrait_ai import (
     FaceMasker,
@@ -855,24 +850,23 @@ class HumanProWindow(QMainWindow):
         self.preview_worker.finished.connect(self._cleanup_preview_workers)
         self.preview_worker.start()
 
-    def _preview_ready(self, generation: int, mask: np.ndarray, person_mask: np.ndarray | None, smooth: np.ndarray) -> None:
+    def _preview_ready(self, generation: int, mask: np.ndarray, person_mask: np.ndarray | None, _unused: np.ndarray | None) -> None:
         if generation != self.preview_generation:
             return
         self.preview_mask = mask
         self.preview_person_mask = person_mask
         self.ai_toggle.setEnabled(bool(np.any(mask)))
-        self.preview_smooth = None
         self.body_toggle.setEnabled(person_mask is not None)
         self.compare_button.setEnabled(True)
         if np.any(mask):
             self.ai_toggle.setChecked(True)
             self._toggle_ai(True)
+            if person_mask is None:
+                self.status.setText("AI-ретушь запускается • загружается сегментация тела…")
+            else:
+                self.status.setText(f"AI-ретушь • {self.image_path.name if self.image_path else ''}")
         else:
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
-        elif person_mask is None:
-            self.status.setText("Ретушь лица готова • загружается сегментация тела…")
-        else:
-            self.status.setText(f"Готово • {self.image_path.name if self.image_path else ''}")
 
     def _body_mask_ready(self, generation: int, person_mask: np.ndarray) -> None:
         if generation != self.preview_generation:
