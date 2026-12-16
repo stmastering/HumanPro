@@ -555,7 +555,6 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
         self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
-        self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
         self.ai_toggle.toggled.connect(self._toggle_ai)
 
         self.open_button = QPushButton("Открыть фото")
@@ -994,7 +993,11 @@ class HumanProWindow(QMainWindow):
 
     def _ai_preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
-            self.ai_toggle.setChecked(False)
+            # AI mode is mandatory; keep the control enabled and checked even
+            # when inference fails so the UI never suggests a blur fallback.
+            self.ai_toggle.blockSignals(True)
+            self.ai_toggle.setChecked(True)
+            self.ai_toggle.blockSignals(False)
             self.ai_progress.hide()
             self.preview.processed_border = False
             self.preview.update()
