@@ -148,11 +148,11 @@ def test_skin_alpha_selects_all_skin_and_softens_outer_ears():
 
 
 def test_group_face_detector_uses_overlapping_tiles_for_wide_images():
-    assert FaceMasker._tile_starts(900, 1024) == [0]
-    starts = FaceMasker._tile_starts(2048, 1024)
-    assert starts == [0, 768, 1024]
+    assert FaceMasker._tile_starts(700, 768) == [0]
+    starts = FaceMasker._tile_starts(2048, 768)
+    assert starts == [0, 576, 1152, 1280]
     assert all(
-        right <= left + 1024
+        right <= left + 768
         for left, right in itertools.pairwise(starts)
     )
 
