@@ -211,12 +211,15 @@ class FaceMasker:
         x0 = round(center_x - side * 0.5)
         y0 = round(center_y - side * 0.5)
         x1, y1 = x0 + side, y0 + side
-        pad_left, pad_top = max(0, -x0), max(0, -y0)
-        pad_right, pad_bottom = max(0, x1 - width), max(0, y1 - height)
-        padded = cv2.copyMakeBorder(
-            image, pad_top, pad_bottom, pad_left, pad_right, cv2.BORDER_REPLICATE
-        )
-        crop = padded[y0 + pad_top:y1 + pad_top, x0 + pad_left:x1 + pad_left]
+        clipped_x0, clipped_y0 = max(0, x0), max(0, y0)
+        clipped_x1, clipped_y1 = min(width, x1), min(height, y1)
+        pad_left, pad_top = clipped_x0 - x0, clipped_y0 - y0
+        pad_right, pad_bottom = x1 - clipped_x1, y1 - clipped_y1
+        crop = image[clipped_y0:clipped_y1, clipped_x0:clipped_x1]
+        if any((pad_left, pad_top, pad_right, pad_bottom)):
+            crop = cv2.copyMakeBorder(
+                crop, pad_top, pad_bottom, pad_left, pad_right, cv2.BORDER_REPLICATE
+            )
         return crop, (x0, y0, x1, y1)
 
     @staticmethod
@@ -321,11 +324,10 @@ class FaceMasker:
                 break
         return unique
 
-    def face_boxes(self, bgr: np.ndarray) -> list[tuple[float, float, float, float]]:
-        """Return deduplicated face boxes in source-image pixel coordinates."""
+    def _boxes_from_faces(self, bgr: np.ndarray, faces: list) -> list[tuple[float, float, float, float]]:
         height, width = bgr.shape[:2]
         boxes = []
-        for landmarks in self._detect_face_landmarks(bgr):
+        for landmarks in faces:
             left, top, right, bottom = self._landmark_box(landmarks)
             boxes.append((
                 max(0.0, left * width),
@@ -335,9 +337,22 @@ class FaceMasker:
             ))
         return boxes
 
-    def mask(self, bgr: np.ndarray) -> np.ndarray:
-        height, width = bgr.shape[:2]
+    def face_boxes(self, bgr: np.ndarray) -> list[tuple[float, float, float, float]]:
+        """Return deduplicated face boxes in source-image pixel coordinates."""
+        return self._boxes_from_faces(bgr, self._detect_face_landmarks(bgr))
+
+    def mask_and_boxes(
+        self, bgr: np.ndarray
+    ) -> tuple[np.ndarray, list[tuple[float, float, float, float]]]:
+        """Detect faces once and reuse the same landmarks for mask and inference boxes."""
         faces = self._detect_face_landmarks(bgr)
+        return self._mask_from_faces(bgr, faces), self._boxes_from_faces(bgr, faces)
+
+    def mask(self, bgr: np.ndarray) -> np.ndarray:
+        return self._mask_from_faces(bgr, self._detect_face_landmarks(bgr))
+
+    def _mask_from_faces(self, bgr: np.ndarray, faces: list) -> np.ndarray:
+        height, width = bgr.shape[:2]
         if not faces:
             return np.zeros((height, width), dtype=np.uint8)
 
