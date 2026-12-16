@@ -92,7 +92,7 @@ def _is_valid(path: Path, asset: dict[str, object]) -> bool:
     signature_ok = not expected_signature or 0 <= signature.find(expected_signature) <= 8
     try:
         expected = _expected_sha256(asset)
-    except Exception:
+    except (OSError, UnicodeError, ValueError, IndexError):
         return False
     return signature_ok and sha256_file(path) == expected
 
