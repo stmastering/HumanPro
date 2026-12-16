@@ -911,7 +911,8 @@ class HumanProWindow(QMainWindow):
             return
         if self.ai_worker is not None and self.ai_worker.isRunning():
             return
-        self.ai_progress.setValue(0)\n        self.ai_progress.show()
+        self.ai_progress.setValue(0)
+        self.ai_progress.show()
         self.ai_worker = RetouchFormerPreviewWorker(
             self.preview_original.copy(), self.preview_mask.copy(), self.preview_generation
         )
