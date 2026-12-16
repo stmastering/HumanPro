@@ -190,9 +190,9 @@ class FaceMasker:
             vision.FaceLandmarkerOptions(
                 base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
                 running_mode=vision.RunningMode.IMAGE,
-                num_faces=20,
-                min_face_detection_confidence=0.35,
-                min_face_presence_confidence=0.35,
+                num_faces=50,
+                min_face_detection_confidence=0.25,
+                min_face_presence_confidence=0.25,
             )
         )
         self.parser = BiSeNetFaceParser(parsing_model_path)
@@ -277,10 +277,19 @@ class FaceMasker:
                     candidates.append(mapped)
 
         detect(frame)
-        # Overlapping, enlarged tiles recover small faces that are missed in a
-        # full-frame group shot. Detections are mapped back before de-duplication.
+        # A low-resolution group photo may fit into one 1024px frame while
+        # individual faces remain too small. Run an enlarged full-frame pass
+        # before tiled detection so those faces get a second chance.
         tile_size = 1024
         upscale = 1.5
+        if frame_h <= tile_size and frame_w <= tile_size:
+            enlarged_frame = cv2.resize(
+                frame, None, fx=upscale, fy=upscale,
+                interpolation=cv2.INTER_CUBIC,
+            )
+            detect(enlarged_frame, source_scale=upscale)
+        # Overlapping, enlarged tiles recover small faces that are missed in a
+        # full-frame group shot. Detections are mapped back before de-duplication.
         for y in self._tile_starts(frame_h, tile_size):
             for x in self._tile_starts(frame_w, tile_size):
                 tile = frame[y:min(y + tile_size, frame_h),
