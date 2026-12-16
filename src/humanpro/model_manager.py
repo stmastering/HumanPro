@@ -146,7 +146,7 @@ def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
                     raise ValueError(f"Model asset exceeds size limit: {asset_id}")
                 digest.update(chunk)
                 output.write(chunk)
-        expected = _expected_sha256(asset)
+        expected = _expected_sha256(asset, model_dir)
         if digest.hexdigest() != expected:
             raise ValueError(f"SHA-256 mismatch for model asset: {asset_id}")
         with temporary.open("rb") as stream:
