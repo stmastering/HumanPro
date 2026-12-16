@@ -28,14 +28,6 @@ ASSETS = {
         "signature": b"TFL3",
         "gzip": True,
     },
-    "retouchformer": {
-        "filename": "retouchformer.onnx",
-        "url": "https://github.com/stmastering/HumanPro/releases/download/retouchformer-onnx-v1/retouchformer.onnx",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-        "sha256_url": "https://github.com/stmastering/HumanPro/releases/download/retouchformer-onnx-v1/retouchformer.onnx.sha256",
-        "max_bytes": 800 * 1024 * 1024,
-        "signature": b"",
-    },
     "face_landmarker": {
         "filename": "face_landmarker.task",
         "url": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
