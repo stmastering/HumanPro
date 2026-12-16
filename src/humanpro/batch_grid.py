@@ -136,16 +136,15 @@ class BatchGrid(QListWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        # ListMode + LeftToRight lays out item widgets by their real size hints.
-        # IconMode's grid was taller than the QListWidget viewport and clipped
-        # the entire thumbnail row in the compact filmstrip.
-        self.setViewMode(QListView.ViewMode.ListMode)
+        # IconMode with an explicit grid gives every portrait a stable,
+        # visible cell in the horizontal filmstrip.
+        self.setViewMode(QListView.ViewMode.IconMode)
         self.setFlow(QListView.Flow.LeftToRight)
         self.setWrapping(False)
         self.setResizeMode(QListView.ResizeMode.Fixed)
         self.setMovement(QListView.Movement.Static)
-        self.setUniformItemSizes(False)
-        self.setGridSize(QSize())
+        self.setUniformItemSizes(True)
+        self.setGridSize(QSize(182, 140))
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
