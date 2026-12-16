@@ -380,7 +380,7 @@ class ABPNPreviewWorker(QThread):
             if not self.boxes:
                 raise RuntimeError("Retouch-AI: лица не обнаружены.")
             self.progress.emit(self.generation, 25, 100)
-            engine = get_retouchformer_engine()
+            engine = get_abpn_engine()
             result = engine.retouch(
                 self.image, self.mask, self.boxes, strength=1.0,
                 progress=lambda done, count: self.progress.emit(
@@ -429,7 +429,7 @@ class ExportWorker(QThread):
             if not boxes:
                 raise RuntimeError("Лица не обнаружены")
             self.progress.emit(30, "Анализ кожи")
-            result = get_retouchformer_engine().retouch(
+            result = get_abpn_engine().retouch(
                 self.image, face_mask, boxes, strength=self.strength / 100.0,
                 progress=lambda done, count: self.progress.emit(
                     40 + round(45 * done / count), f"Ретушь лица {done}/{count}"
@@ -1126,7 +1126,7 @@ class HumanProWindow(QMainWindow):
             return
         if self.image_path is not None:
             self.queue.set_photo_progress(str(self.image_path), 0, "AI-ретушь")
-        self.ai_worker = RetouchFormerPreviewWorker(
+        self.ai_worker = ABPNPreviewWorker(
             self.preview_original, self.preview_mask, self.preview_boxes, self.preview_generation
         )
         self.ai_worker.progress.connect(self._ai_progress_update)
