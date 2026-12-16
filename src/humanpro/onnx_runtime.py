@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from threading import RLock
-from typing import Any
 
 
 # DirectML does not support concurrent Run calls on the same session.
@@ -12,7 +11,7 @@ _SESSION_DIAGNOSTICS: list[dict[str, str]] = []
 _FALLBACK_ERRORS: list[str] = []
 
 
-def run_inference(session: Any, output_names: list[str], inputs: dict[str, Any]):
+def run_inference(session: object, output_names: list[str], inputs: dict[str, object]):
     """Run ONNX inference serially across all sessions."""
     with _INFERENCE_LOCK:
         return session.run(output_names, inputs)
@@ -33,7 +32,7 @@ def runtime_diagnostics() -> dict[str, object]:
         }
 
 
-def _record_session(session: Any, requested: list[str], fallback_error: str | None = None):
+def _record_session(session: object, requested: list[str], fallback_error: str | None = None):
     actual = list(session.get_providers())
     with _DIAGNOSTICS_LOCK:
         _SESSION_DIAGNOSTICS.append({
@@ -47,7 +46,7 @@ def _record_session(session: Any, requested: list[str], fallback_error: str | No
     return session
 
 
-def session_configuration(ort: Any, prefer_gpu: bool = True):
+def session_configuration(ort: object, prefer_gpu: bool = True):
     """Build conservative ONNX Runtime options with DirectML-first selection."""
     available = ort.get_available_providers()
     providers: list[str] = []
@@ -70,7 +69,7 @@ def session_configuration(ort: Any, prefer_gpu: bool = True):
     return options, providers
 
 
-def create_session(ort: Any, model_path, prefer_gpu: bool = True):
+def create_session(ort: object, model_path, prefer_gpu: bool = True):
     """Create a DirectML-first session and retry on CPU if DML cannot initialize."""
     options, providers = session_configuration(ort, prefer_gpu=prefer_gpu)
     try:
