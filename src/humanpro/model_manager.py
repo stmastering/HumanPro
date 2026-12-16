@@ -76,34 +76,11 @@ def asset_path(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
 
 
 def _expected_sha256(asset: dict[str, object], cache_dir: Path | None = None) -> str:
-    expected = str(asset["sha256"])
-    if expected.strip("0"):
-        return expected.lower()
-
-    cache_file = (
-        cache_dir / f'{asset["filename"]}.sha256' if cache_dir is not None else None
-    )
-    if cache_file is not None and cache_file.is_file():
-        cached = cache_file.read_text(encoding="ascii").strip().split()
-        if cached and len(cached[0]) == 64 and all(
-            char in "0123456789abcdefABCDEF" for char in cached[0]
-        ):
-            return cached[0].lower()
-
-    checksum_url = asset.get("sha256_url")
-    if not checksum_url:
-        raise ValueError("No trusted checksum available for model asset")
-    request = urllib.request.Request(str(checksum_url), headers={"User-Agent": "HumanPro/0.3"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        parts = response.read(4096).decode("ascii", errors="strict").strip().split()
-    if not parts or len(parts[0]) != 64 or any(
-        char not in "0123456789abcdefABCDEF" for char in parts[0]
-    ):
-        raise ValueError("Invalid RetouchFormer ONNX checksum manifest")
-    digest = parts[0].lower()
-    if cache_file is not None:
-        cache_file.write_text(f"{digest}  {asset['filename']}\\n", encoding="ascii")
-    return digest
+    """Return the pinned digest for the decompressed model file."""
+    expected = str(asset["sha256"]).lower()
+    if len(expected) != 64 or any(char not in "0123456789abcdef" for char in expected):
+        raise ValueError("Invalid pinned SHA-256 for model asset")
+    return expected
 
 
 def _is_valid(path: Path, asset: dict[str, object]) -> bool:
@@ -112,8 +89,7 @@ def _is_valid(path: Path, asset: dict[str, object]) -> bool:
     with path.open("rb") as stream:
         signature = stream.read(12)
     expected_signature = bytes(asset["signature"])
-    # ONNX is verified by its pinned digest; TFLite/.task additionally carry
-    # a format marker near the beginning of the file.
+    # TFLite/.task assets additionally carry a format marker near the beginning.
     signature_ok = not expected_signature or 0 <= signature.find(expected_signature) <= 8
     try:
         expected = _expected_sha256(asset, path.parent)
