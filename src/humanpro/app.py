@@ -480,6 +480,7 @@ class HumanProWindow(QMainWindow):
         self.output_dir: Path | None = None
         self.worker: BatchWorker | None = None
         self.preview_workers: list[PreviewWorker] = []
+        self.pending_preview: tuple[np.ndarray, int] | None = None
         self.preview_generation = 0
         self.export_worker: ExportWorker | None = None
         self.thumbnail_workers: list[ThumbnailWorker] = []
@@ -852,7 +853,7 @@ class HumanProWindow(QMainWindow):
         self.current_preview_cache_key = self._preview_cache_key(path)
         self.queue.set_photo_progress(str(path), -1)
         self.strength.blockSignals(True)
-        self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 75))
+        self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 80))
         self.strength.blockSignals(False)
         self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
@@ -892,14 +893,23 @@ class HumanProWindow(QMainWindow):
         self.status.setText(
             f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
         )
-        self.preview_worker = PreviewWorker(self.preview_original, generation)
-        self.preview_workers.append(self.preview_worker)
-        self.preview_worker.completed.connect(self._preview_ready)
-        self.preview_worker.body_mask_ready.connect(self._body_mask_ready)
-        self.preview_worker.body_mask_failed.connect(self._body_mask_failed)
-        self.preview_worker.failed.connect(self._preview_failed)
-        self.preview_worker.finished.connect(self._cleanup_preview_workers)
-        self.preview_worker.start()
+        # Keep at most one face-analysis worker alive. Rapid photo switching
+        # replaces the pending request instead of creating more model sessions.
+        if any(worker.isRunning() for worker in self.preview_workers):
+            self.pending_preview = (self.preview_original, generation)
+        else:
+            self._start_preview_worker(self.preview_original, generation)
+
+    def _start_preview_worker(self, image: np.ndarray, generation: int) -> None:
+        worker = PreviewWorker(image, generation)
+        self.preview_worker = worker
+        self.preview_workers.append(worker)
+        worker.completed.connect(self._preview_ready)
+        worker.body_mask_ready.connect(self._body_mask_ready)
+        worker.body_mask_failed.connect(self._body_mask_failed)
+        worker.failed.connect(self._preview_failed)
+        worker.finished.connect(self._cleanup_preview_workers)
+        worker.start()
 
     def _preview_ready(
         self, generation: int, mask: np.ndarray,
@@ -941,6 +951,11 @@ class HumanProWindow(QMainWindow):
 
     def _cleanup_preview_workers(self) -> None:
         self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
+        if not self.preview_workers and self.pending_preview is not None:
+            image, generation = self.pending_preview
+            self.pending_preview = None
+            if generation == self.preview_generation and self.worker is None and self.export_worker is None:
+                self._start_preview_worker(image, generation)
 
     def _update_run_state(self) -> None:
         self.run_button.setEnabled(
@@ -948,8 +963,11 @@ class HumanProWindow(QMainWindow):
         )
 
     def run_batch(self) -> None:
-        if not self.batch_files or self.output_dir is None:
+        if not self.batch_files or self.output_dir is None or self.export_worker is not None:
             return
+        for preview_worker in self.preview_workers:
+            preview_worker.cancel()
+        self.pending_preview = None
         self._set_busy(True)
         if self.image_path is not None:
             self.photo_strengths[str(self.image_path.resolve())] = self.strength.value()
@@ -1000,6 +1018,7 @@ class HumanProWindow(QMainWindow):
             self.open_button, self.export_button,
         ):
             button.setEnabled(not busy)
+        self.queue.setEnabled(not busy)
         self.run_button.setEnabled(
             not busy and bool(self.batch_files) and self.output_dir is not None
         )
@@ -1162,6 +1181,9 @@ class HumanProWindow(QMainWindow):
         if not Path(filename).suffix:
             filename += ".jpg" if "JPEG" in selected_filter else (".tif" if "TIFF" in selected_filter else ".png")
 
+        for preview_worker in self.preview_workers:
+            preview_worker.cancel()
+        self.pending_preview = None
         self.open_button.setEnabled(False)
         self.queue.setEnabled(False)
         self.export_button.setEnabled(False)
