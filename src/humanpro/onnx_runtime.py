@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from threading import RLock
+from time import perf_counter
 
 # DirectML does not support concurrent Run calls on the same session.
 # Serialize all ONNX inference in this process to avoid overlapping GPU work.
@@ -8,12 +9,19 @@ _INFERENCE_LOCK = RLock()
 _DIAGNOSTICS_LOCK = RLock()
 _SESSION_DIAGNOSTICS: list[dict[str, str]] = []
 _FALLBACK_ERRORS: list[str] = []
+_INFERENCE_METRICS: list[dict[str, float | int]] = []
 
 
 def run_inference(session: object, output_names: list[str], inputs: dict[str, object]):
     """Run ONNX inference serially across all sessions."""
+    started = perf_counter()
     with _INFERENCE_LOCK:
-        return session.run(output_names, inputs)
+        result = session.run(output_names, inputs)
+    elapsed = perf_counter() - started
+    with _DIAGNOSTICS_LOCK:
+        _INFERENCE_METRICS.append({"seconds": elapsed, "timestamp": started})
+        del _INFERENCE_METRICS[:-100]
+    return result
 
 
 def runtime_diagnostics() -> dict[str, object]:
@@ -28,6 +36,10 @@ def runtime_diagnostics() -> dict[str, object]:
             "available_providers": available,
             "sessions": [dict(item) for item in _SESSION_DIAGNOSTICS],
             "fallback_errors": list(_FALLBACK_ERRORS),
+            "inference_count": len(_INFERENCE_METRICS),
+            "recent_inference_seconds": [
+                round(float(item["seconds"]), 4) for item in _INFERENCE_METRICS[-10:]
+            ],
         }
 
 
