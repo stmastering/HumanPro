@@ -23,7 +23,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from humanpro.batch_grid import BatchGrid, ThumbnailWorker, collect_image_paths, THUMBNAIL_ROLE, CELL_SIZE
+from humanpro.batch_grid import (
+    BatchGrid,
+    CELL_SIZE,
+    THUMBNAIL_ROLE,
+    ThumbnailWorker,
+    collect_image_paths,
+)
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import (
     blend_masked_preview,
@@ -457,6 +463,7 @@ class HumanProWindow(QMainWindow):
         self.queue.setMinimumHeight(166)
         self.queue.setMaximumHeight(166)
         self.queue.files_dropped.connect(self._add_batch_paths)
+        self.queue.remove_requested.connect(self._remove_batch_photo)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
         self.body_toggle = QCheckBox("Режим Reshape тела")
         self.body_toggle.setEnabled(False)
@@ -605,10 +612,6 @@ class HumanProWindow(QMainWindow):
             if self.output_dir is None:
                 self.output_dir = path.parent / "HumanPro_Export"
 
-            reader = QImageReader(str(path))
-            dimensions = reader.size()
-            width = dimensions.width() if dimensions.isValid() else 1
-            height = dimensions.height() if dimensions.isValid() else 1
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, str(path))
             item.setSizeHint(CELL_SIZE)
@@ -618,7 +621,6 @@ class HumanProWindow(QMainWindow):
         self.queue_count.setText(f"МАСКА  /  {len(self.batch_files)} ФОТО")
         self._highlight_queue_selection()
         self._update_run_state()
-        self.queue.remove_requested.connect(self._remove_batch_photo)
         if added:
             self.queue.setCurrentRow(first_new_row)
             worker = ThumbnailWorker(added)
