@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from threading import RLock
 from typing import Any
+from threading import RLock
 
 
 # DirectML does not support concurrent Run calls on the same session.
