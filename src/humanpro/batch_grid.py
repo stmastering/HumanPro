@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QListView,
     QListWidget,
     QToolButton,
+    QProgressBar,
     QWidget,
 )
 
@@ -39,6 +40,13 @@ class ThumbnailTile(QWidget):
         self.name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.name.setToolTip(filename)
         self.name.setStyleSheet("color:#c9c9c9;font-size:10px;")
+        self.progress = QProgressBar(self)
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(7)
+        self.progress.setStyleSheet("QProgressBar{background:#383838;border:0;border-radius:3px;}QProgressBar::chunk{background:#b88a5a;border-radius:3px;}")
+        self.progress.hide()
         self.close_button = QToolButton(self)
         self.close_button.setText("×")
         self.close_button.setToolTip("Убрать фотографию из плёнки")
@@ -56,9 +64,15 @@ class ThumbnailTile(QWidget):
     def _apply_tile_geometry(self) -> None:
         width, height = self.tile_size.width(), self.tile_size.height()
         self.setFixedSize(self.tile_size)
-        self.preview.setGeometry(6, 6, width - 12, height - 38)
-        self.name.setGeometry(4, height - 28, width - 8, 20)
+        self.preview.setGeometry(6, 6, width - 12, height - 48)
+        self.progress.setGeometry(7, height - 40, width - 14, 7)
+        self.name.setGeometry(4, height - 29, width - 8, 18)
         self.close_button.setGeometry(width - 29, 4, 23, 23)
+
+    def set_progress(self, value: int, message: str = "") -> None:
+        self.progress.setValue(max(0, min(100, int(value))))
+        self.progress.setVisible(bool(message) or value > 0)
+        self.progress.setToolTip(message or f"{value}%")
 
     def set_thumbnail(self, pixmap: QPixmap, width: int, height: int) -> None:
         self.tile_size = thumbnail_tile_size(width, height)
