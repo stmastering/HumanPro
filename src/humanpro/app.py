@@ -329,7 +329,7 @@ class BatchWorker(QThread):
                     if not boxes:
                         raise RuntimeError("Лица не обнаружены")
                     self.photo_progress.emit(str(source_path), 35, f"Найдено лиц: {len(boxes)}")
-                    strength = self.strengths.get(str(source_path.resolve()), 75)
+                    strength = self.strengths.get(str(source_path.resolve()), 80)
                     result = engine.retouch(
                         image, mask, boxes, strength=strength / 100.0,
                         progress=lambda done, count, source_path=source_path: self.photo_progress.emit(
@@ -542,7 +542,7 @@ class HumanProWindow(QMainWindow):
         self.photo_strengths: dict[str, int] = {}
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
-        self.strength.setValue(75)
+        self.strength.setValue(80)
         self.strength.valueChanged.connect(self._strength_changed)
         self.ai_toggle = QPushButton("AI-ретушь")
         self.ai_toggle.setCheckable(True)
@@ -558,10 +558,10 @@ class HumanProWindow(QMainWindow):
         self.compare_button.setCheckable(True)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
-        self.export_button = QPushButton("Экспорт фото")
+        self.export_button = QPushButton("Экспорт одного фото")
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
-        self.run_button = QPushButton("Запустить пакет")
+        self.run_button = QPushButton("Экспорт всех фото")
         self.run_button.clicked.connect(self.run_batch)
         self.run_button.setEnabled(False)
 
@@ -942,7 +942,7 @@ class HumanProWindow(QMainWindow):
         self.worker = BatchWorker(
             self.batch_files.copy(), self.output_dir, dict(self.photo_strengths)
         )
-        self.worker.progress.connect(self._batch_progress)
+        self.export_progress.setRange(0, len(self.batch_files))\n        self.export_progress.setValue(0)\n        self.export_progress.setFormat("Экспорт всех фото • %v/%m")\n        self.worker.progress.connect(self._batch_progress)
         self.worker.photo_progress.connect(self._batch_photo_progress)
         self.worker.finished_ok.connect(self._batch_finished)
         self.worker.start()
@@ -1146,7 +1146,7 @@ class HumanProWindow(QMainWindow):
             [dict(operation) for operation in self.body_operations],
             self.lock_background.isChecked(),
         )
-        self.export_worker.finished_ok.connect(self._export_succeeded)
+        self.export_progress.setValue(0)\n        self.export_progress.setFormat("%p% • подготовка")\n        self.export_worker.progress.connect(self._single_export_progress)\n        self.export_worker.finished_ok.connect(self._export_succeeded)
         self.export_worker.failed.connect(self._export_failed)
         self.export_worker.start()
 
@@ -1171,7 +1171,7 @@ class HumanProWindow(QMainWindow):
 
     def _export_failed(self, message: str) -> None:
         self._finish_export_ui()
-        self.status.setText(f"Ошибка экспорта: {message}")
+        self.export_progress.setFormat("Ошибка экспорта")\n        self.status.setText(f"Ошибка экспорта: {message}")
         QMessageBox.warning(self, "HumanPro", message)
 
     def closeEvent(self, event: object) -> None:
