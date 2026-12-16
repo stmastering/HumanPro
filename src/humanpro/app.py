@@ -305,11 +305,11 @@ class BatchWorker(QThread):
     progress = Signal(int, int, str)
     finished_ok = Signal(int, int, str)
 
-    def __init__(self, files: list[Path], output_dir: Path, strength: int) -> None:
+    def __init__(self, files: list[Path], output_dir: Path, strengths: dict[str, int]) -> None:
         super().__init__()
         self.files = files
         self.output_dir = output_dir
-        self.strength = strength
+        self.strengths = strengths
         self._cancel_requested = False
 
     def cancel(self) -> None:
@@ -320,9 +320,10 @@ class BatchWorker(QThread):
         masker = None
         try:
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
+            engine = get_retouchformer_engine()
         except (RuntimeError, OSError, ValueError, cv2.error):
             failed += len(self.files)
-            self.finished_ok.emit(0, failed, "failed: face runtime unavailable")
+            self.finished_ok.emit(0, failed, "failed: AI runtime unavailable")
             return
         self.output_dir.mkdir(parents=True, exist_ok=True)
         total = len(self.files)
@@ -337,7 +338,11 @@ class BatchWorker(QThread):
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
                     mask = prepare_mask(image, masker, None)
-                    result = retouch_image_tiled(image, mask, self.strength)
+                    boxes = masker.face_boxes(image)
+                    if not boxes:
+                        raise RuntimeError("Лица не обнаружены")
+                    strength = self.strengths.get(str(source_path.resolve()), 70)
+                    result = engine.retouch(image, mask, boxes, strength=strength / 100.0)
                     destination = self.output_dir / f"{source_path.stem}_humanpro.jpg"
                     extension = destination.suffix.lower() or ".jpg"
                     success, encoded_output = cv2.imencode(
@@ -545,10 +550,11 @@ class HumanProWindow(QMainWindow):
         self.preview_timer.setSingleShot(True)
         self.preview_timer.setInterval(25)
         self.preview_timer.timeout.connect(self.render)
+        self.photo_strengths: dict[str, int] = {}
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
         self.strength.setValue(70)
-        self.strength.valueChanged.connect(self._schedule_render)
+        self.strength.valueChanged.connect(self._strength_changed)
         self.ai_toggle = QPushButton("AI-ретушь")
         self.ai_toggle.setCheckable(True)
         self.ai_toggle.setChecked(True)
@@ -824,6 +830,9 @@ class HumanProWindow(QMainWindow):
         self.preview_smooth = None
         self.preview_ai = None
         self.preview.processed_border = False
+        self.strength.blockSignals(True)
+        self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 70))
+        self.strength.blockSignals(False)
         self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
         self.show_mask = False
@@ -855,9 +864,10 @@ class HumanProWindow(QMainWindow):
         self.preview_smooth = None
         self.body_toggle.setEnabled(person_mask is not None)
         self.compare_button.setEnabled(True)
-        self.ai_toggle.setChecked(True)
-        self._toggle_ai(True)
-        if not np.any(mask):
+        if np.any(mask):
+            self.ai_toggle.setChecked(True)
+            self._toggle_ai(True)
+        else:
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
         elif person_mask is None:
             self.status.setText("Ретушь лица готова • загружается сегментация тела…")
@@ -893,8 +903,10 @@ class HumanProWindow(QMainWindow):
         if not self.batch_files or self.output_dir is None:
             return
         self._set_busy(True)
+        if self.image_path is not None:
+            self.photo_strengths[str(self.image_path.resolve())] = self.strength.value()
         self.worker = BatchWorker(
-            self.batch_files.copy(), self.output_dir, self.strength.value()
+            self.batch_files.copy(), self.output_dir, dict(self.photo_strengths)
         )
         self.worker.progress.connect(self._batch_progress)
         self.worker.finished_ok.connect(self._batch_finished)
@@ -991,6 +1003,11 @@ class HumanProWindow(QMainWindow):
             self.preview.update()
             self.status.setText(f"AI недоступен: {message}")
             QMessageBox.warning(self, "AI", message)
+
+    def _strength_changed(self, value: int) -> None:
+        if self.image_path is not None:
+            self.photo_strengths[str(self.image_path.resolve())] = value
+        self._schedule_render()
 
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
