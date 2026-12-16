@@ -356,7 +356,9 @@ class FaceMasker:
         if not faces:
             return np.zeros((height, width), dtype=np.uint8)
 
-        mask = np.zeros((height, width), dtype=np.float32)
+        # Store the full-resolution composite mask as uint8 (1 byte/pixel),
+        # not float32 (4 bytes/pixel); face-local parsing remains float32.
+        mask = np.zeros((height, width), dtype=np.uint8)
         for landmarks in faces:
             # Convert reduced-preview landmarks back to original coordinates.
             crop, (x0, y0, x1, y1) = self._face_crop(bgr, landmarks)
@@ -387,11 +389,13 @@ class FaceMasker:
                 continue
             src_x0, src_y0 = dst_x0 - x0, dst_y0 - y0
             src_x1, src_y1 = src_x0 + dst_x1 - dst_x0, src_y0 + dst_y1 - dst_y0
-            region = soft[src_y0:src_y1, src_x0:src_x1]
+            region = np.rint(np.clip(
+                soft[src_y0:src_y1, src_x0:src_x1], 0.0, 1.0
+            ) * 255).astype(np.uint8)
             mask[dst_y0:dst_y1, dst_x0:dst_x1] = np.maximum(
                 mask[dst_y0:dst_y1, dst_x0:dst_x1], region
             )
-        return np.rint(np.clip(mask, 0.0, 1.0) * 255).astype(np.uint8)
+        return mask
 
     def close(self) -> None:
         self._mesh.close()
