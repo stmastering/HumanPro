@@ -21,7 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 retouchformer = ["torch>=2.2,<2.7", "torchvision>=0.17,<0.22", "einops>=0.7,<1"]
 dev = ["pytest>=8,<9", "ruff>=0.5,<1"]
-build = ["pyinstaller>=6.8,<7", "pytest>=8,<9", "ruff>=0.5,<1"]
+build = ["pyinstaller>=6.8,<7", "pytest>=8,<9", "ruff>=0.5,<1", "torch>=2.2,<2.7", "torchvision>=0.17,<0.22", "einops>=0.7,<1"]
 
 [project.scripts]
 humanpro = "humanpro.app:main"
