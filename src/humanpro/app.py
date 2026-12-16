@@ -729,7 +729,7 @@ class HumanProWindow(QMainWindow):
         self.preview.set_image(QPixmap())
         self.ai_progress.hide()
         self.ai_toggle.blockSignals(True)
-        self.ai_toggle.setChecked(False)
+        self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
         self.ai_toggle.blockSignals(False)
         self.compare_button.setChecked(True)
@@ -824,14 +824,12 @@ class HumanProWindow(QMainWindow):
         self.preview_smooth = None
         self.preview_ai = None
         self.preview.processed_border = False
-        self.ai_toggle.setChecked(False)
+        self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
         self.show_mask = False
-        self.mask_button.setChecked(False)
         self.compare_button.setChecked(True)
         self.export_button.setEnabled(True)
         self.compare_button.setEnabled(False)
-        self.mask_button.setEnabled(False)
         for worker in self.preview_workers:
             worker.cancel()
         self.preview_generation += 1
@@ -854,11 +852,11 @@ class HumanProWindow(QMainWindow):
         self.preview_mask = mask
         self.preview_person_mask = person_mask
         self.ai_toggle.setEnabled(bool(np.any(mask)))
-        self.preview_smooth = smooth
+        self.preview_smooth = None
         self.body_toggle.setEnabled(person_mask is not None)
         self.compare_button.setEnabled(True)
-        self.mask_button.setEnabled(True)
-        self.render()
+        self.ai_toggle.setChecked(True)
+        self._toggle_ai(True)
         if not np.any(mask):
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
         elif person_mask is None:
@@ -958,7 +956,6 @@ class HumanProWindow(QMainWindow):
             return
         if self.preview_original is None or self.preview_mask is None:
             self.status.setText("Сначала дождитесь анализа фотографии.")
-            self.ai_toggle.setChecked(False)
             return
         if self.ai_worker is not None and self.ai_worker.isRunning():
             return
@@ -1001,15 +998,10 @@ class HumanProWindow(QMainWindow):
     def render(self, *_: object) -> None:
         if self.preview_original is None:
             return
-        if self.preview_mask is None or self.preview_smooth is None:
+        if self.preview_mask is None or self.preview_ai is None:
             return
-        base = (
-            self.preview_ai
-            if self.ai_toggle.isChecked() and self.preview_ai is not None
-            else self.preview_smooth
-        )
         self.preview_result = blend_masked_preview(
-            self.preview_original, base, self.preview_mask,
+            self.preview_original, self.preview_ai, self.preview_mask,
             self.strength.value(),
         )
         if self.body_operations and self.preview_person_mask is not None:
@@ -1017,10 +1009,7 @@ class HumanProWindow(QMainWindow):
                 self.preview_result, self.preview_person_mask, self.body_operations,
                 lock_background=self.lock_background.isChecked(),
             )
-        if self.show_mask:
-            self._show(overlay_mask_film(self.preview_original, self.preview_mask))
-        else:
-            self._show(self.preview_original if self.show_original else self.preview_result)
+        self._show(self.preview_original if self.show_original else self.preview_result)
         if not np.any(self.preview_mask):
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
 
@@ -1038,20 +1027,9 @@ class HumanProWindow(QMainWindow):
         if self.preview_original is None or self.preview_result is None:
             return
         self.show_mask = False
-        self.mask_button.setChecked(False)
         self.show_original = not self.show_original
         self.compare_button.setChecked(not self.show_original)
         self._show(self.preview_original if self.show_original else self.preview_result)
-
-    def toggle_mask(self) -> None:
-        if self.preview_mask is None:
-            return
-        self.show_mask = not self.show_mask
-        self.mask_button.setChecked(self.show_mask)
-        if self.show_mask:
-            self._show(overlay_mask_film(self.preview_original, self.preview_mask))
-        else:
-            self._show(self.preview_original if self.show_original else self.preview_result)
 
     def save_image(self) -> None:
         if self.original is None or self.image_path is None:
@@ -1086,7 +1064,7 @@ class HumanProWindow(QMainWindow):
             self.strength.value(),
             [dict(operation) for operation in self.body_operations],
             self.lock_background.isChecked(),
-            use_retouchformer=self.ai_toggle.isChecked(),
+            use_retouchformer=True,
         )
         self.export_worker.finished_ok.connect(self._export_succeeded)
         self.export_worker.failed.connect(self._export_failed)
