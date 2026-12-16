@@ -1,4 +1,5 @@
 from pathlib import Path
+import itertools
 
 import numpy as np
 import pytest
@@ -152,7 +153,7 @@ def test_group_face_detector_uses_overlapping_tiles_for_wide_images():
     assert starts == [0, 768, 1024]
     assert all(
         right <= left + 1024
-        for left, right in zip(starts, starts[1:])
+        for left, right in itertools.pairwise(starts)
     )
 
 
