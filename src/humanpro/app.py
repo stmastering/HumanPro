@@ -1209,7 +1209,7 @@ class HumanProWindow(QMainWindow):
     def save_image(self) -> None:
         if self.original is None or self.image_path is None:
             return
-        if self.export_worker is not None and self.export_worker.isRunning():
+        if self.worker is not None or self.export_worker is not None:
             return
         filename, selected_filter = QFileDialog.getSaveFileName(
             self, "Экспорт фото",
