@@ -317,7 +317,7 @@ class FaceMasker:
                 continue
             unique.append(face)
             boxes.append(box)
-            if len(unique) >= 20:
+            if len(unique) >= 50:
                 break
         return unique
 
