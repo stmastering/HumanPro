@@ -1,6 +1,48 @@
 from __future__ import annotations
 
+from threading import RLock
 from typing import Any
+
+
+# DirectML does not support concurrent Run calls on the same session.
+# Serialize all ONNX inference in this process to avoid overlapping GPU work.
+_INFERENCE_LOCK = RLock()
+_DIAGNOSTICS_LOCK = RLock()
+_SESSION_DIAGNOSTICS: list[dict[str, str]] = []
+_FALLBACK_ERRORS: list[str] = []
+
+
+def run_inference(session: Any, output_names: list[str], inputs: dict[str, Any]):
+    """Run ONNX inference serially across all sessions."""
+    with _INFERENCE_LOCK:
+        return session.run(output_names, inputs)
+
+
+def runtime_diagnostics() -> dict[str, object]:
+    """Return provider availability, selected providers, and fallback errors."""
+    try:
+        import onnxruntime as ort
+        available = list(ort.get_available_providers())
+    except ImportError:
+        available = []
+    with _DIAGNOSTICS_LOCK:
+        return {
+            "available_providers": available,
+            "sessions": [dict(item) for item in _SESSION_DIAGNOSTICS],
+            "fallback_errors": list(_FALLBACK_ERRORS),
+        }
+
+
+def _record_session(session: Any, requested: list[str], fallback_error: str | None = None):
+    actual = list(session.get_providers())
+    with _DIAGNOSTICS_LOCK:
+        _SESSION_DIAGNOSTICS.append({
+            "requested": ", ".join(requested),
+            "actual": ", ".join(actual),
+        })
+        if fallback_error:
+            _FALLBACK_ERRORS.append(fallback_error)
+    return session
 
 
 def session_configuration(ort: Any, prefer_gpu: bool = True):
@@ -30,11 +72,15 @@ def create_session(ort: Any, model_path, prefer_gpu: bool = True):
     """Create a DirectML-first session and retry on CPU if DML cannot initialize."""
     options, providers = session_configuration(ort, prefer_gpu=prefer_gpu)
     try:
-        return ort.InferenceSession(str(model_path), sess_options=options, providers=providers)
-    except Exception:
+        session = ort.InferenceSession(
+            str(model_path), sess_options=options, providers=providers
+        )
+        return _record_session(session, providers)
+    except Exception as exc:
         if providers[0] != "DmlExecutionProvider" or "CPUExecutionProvider" not in providers:
             raise
         cpu_options, cpu_providers = session_configuration(ort, prefer_gpu=False)
-        return ort.InferenceSession(
+        session = ort.InferenceSession(
             str(model_path), sess_options=cpu_options, providers=cpu_providers
         )
+        return _record_session(session, providers, f"{type(exc).__name__}: {exc}")
