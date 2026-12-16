@@ -191,8 +191,8 @@ class FaceMasker:
                 base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
                 running_mode=vision.RunningMode.IMAGE,
                 num_faces=50,
-                min_face_detection_confidence=0.25,
-                min_face_presence_confidence=0.25,
+                min_face_detection_confidence=0.18,
+                min_face_presence_confidence=0.18,
             )
         )
         self.parser = BiSeNetFaceParser(parsing_model_path)
@@ -280,8 +280,8 @@ class FaceMasker:
         # A low-resolution group photo may fit into one 1024px frame while
         # individual faces remain too small. Run an enlarged full-frame pass
         # before tiled detection so those faces get a second chance.
-        tile_size = 1024
-        upscale = 1.5
+        tile_size = 768
+        upscale = 2.0
         if frame_h <= tile_size and frame_w <= tile_size:
             enlarged_frame = cv2.resize(
                 frame, None, fx=upscale, fy=upscale,
