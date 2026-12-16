@@ -495,7 +495,14 @@ class HumanProWindow(QMainWindow):
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
         self.queue_count = QLabel("0 ФОТО")
         self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;letter-spacing:1px;padding:3px 4px;")
-        self.ai_progress = QProgressBar()\n        self.ai_progress.setRange(0, 100)\n        self.ai_progress.setValue(0)\n        self.ai_progress.setTextVisible(False)\n        self.ai_progress.setFixedHeight(5)\n        self.ai_progress.setStyleSheet("QProgressBar { background:#383838; border:0; border-radius:2px; } QProgressBar::chunk { background:#d97732; border-radius:2px; }")\n        self.ai_progress.hide()\n        self.queue = BatchGrid()
+        self.ai_progress = QProgressBar()
+        self.ai_progress.setRange(0, 100)
+        self.ai_progress.setValue(0)
+        self.ai_progress.setTextVisible(False)
+        self.ai_progress.setFixedHeight(5)
+        self.ai_progress.setStyleSheet("QProgressBar { background:#383838; border:0; border-radius:2px; } QProgressBar::chunk { background:#d97732; border-radius:2px; }")
+        self.ai_progress.hide()
+        self.queue = BatchGrid()
         self.queue.setMinimumHeight(166)
         self.queue.setMaximumHeight(166)
         self.queue.files_dropped.connect(self._add_batch_paths)
@@ -710,7 +717,7 @@ class HumanProWindow(QMainWindow):
             Path(self.queue.item(index).data(Qt.ItemDataRole.UserRole))
             for index in range(self.queue.count())
         ]
-        self.queue_count.setText(f"МАСКА  /  {len(self.batch_files)} ФОТО")
+        self.queue_count.setText(f"{len(self.batch_files)} ФОТО")
         self._highlight_queue_selection()
         self._update_run_state()
 
@@ -908,22 +915,27 @@ class HumanProWindow(QMainWindow):
         self.ai_worker = RetouchFormerPreviewWorker(
             self.preview_original.copy(), self.preview_mask.copy(), self.preview_generation
         )
-        self.ai_worker.progress.connect(self._ai_progress_update)\n        self.ai_worker.completed.connect(self._ai_preview_ready)
+        self.ai_worker.progress.connect(self._ai_progress_update)
+        self.ai_worker.completed.connect(self._ai_preview_ready)
         self.ai_worker.failed.connect(self._ai_preview_failed)
         self.ai_worker.start()
 
-    def _ai_progress_update(self, value: int, maximum: int) -> None:\n        self.ai_progress.setRange(0, maximum)\n        self.ai_progress.setValue(value)\n\n    def _ai_preview_ready(self, generation: int, result: np.ndarray) -> None:
+    def _ai_progress_update(self, value: int, maximum: int) -> None:
+        self.ai_progress.setRange(0, maximum)
+        self.ai_progress.setValue(value)
+
+    def _ai_preview_ready(self, generation: int, result: np.ndarray) -> None:
         if generation != self.preview_generation:
             return
         self.preview_ai = result
         self.render()
-        self.status.setText("RetouchFormer AI • предварительный просмотр готов")
+        self.status.setText("Retuch-AI • предварительный просмотр готов")
 
     def _ai_preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
             self.ai_toggle.setChecked(False)
-            self.status.setText(f"RetouchFormer недоступен: {message}")
-            QMessageBox.warning(self, "RetouchFormer", message)
+            self.status.setText(f"Retuch-AI недоступен: {message}")
+            QMessageBox.warning(self, "Retuch-AI", message)
 
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
