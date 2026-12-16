@@ -953,9 +953,36 @@ class HumanProWindow(QMainWindow):
         self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
         if not self.preview_workers and self.pending_preview is not None:
             image, generation = self.pending_preview
-            self.pending_preview = None
-            if generation == self.preview_generation and self.worker is None and self.export_worker is None:
+            if (
+                generation == self.preview_generation
+                and self.worker is None
+                and self.export_worker is None
+            ):
+                self.pending_preview = None
                 self._start_preview_worker(image, generation)
+
+    def _quiesce_preview_workers(self) -> None:
+        """Stop preview-side work before starting a full-resolution job."""
+        for worker in self.preview_workers:
+            worker.cancel()
+        for worker in self.preview_workers:
+            if worker.isRunning():
+                worker.wait()
+        self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
+        if self.ai_worker is not None and self.ai_worker.isRunning():
+            self.ai_worker.wait()
+        self.pending_preview = None
+
+    def _resume_current_preview(self) -> None:
+        if (
+            self.preview_original is not None
+            and self.preview_mask is None
+            and not self.preview_workers
+            and self.worker is None
+            and self.export_worker is None
+        ):
+            self.pending_preview = (self.preview_original, self.preview_generation)
+            self._cleanup_preview_workers()
 
     def _update_run_state(self) -> None:
         self.run_button.setEnabled(
@@ -963,11 +990,14 @@ class HumanProWindow(QMainWindow):
         )
 
     def run_batch(self) -> None:
-        if not self.batch_files or self.output_dir is None or self.export_worker is not None:
+        if (
+            not self.batch_files
+            or self.output_dir is None
+            or self.worker is not None
+            or self.export_worker is not None
+        ):
             return
-        for preview_worker in self.preview_workers:
-            preview_worker.cancel()
-        self.pending_preview = None
+        self._quiesce_preview_workers()
         self._set_busy(True)
         if self.image_path is not None:
             self.photo_strengths[str(self.image_path.resolve())] = self.strength.value()
@@ -980,6 +1010,7 @@ class HumanProWindow(QMainWindow):
         self.worker.progress.connect(self._batch_progress)
         self.worker.photo_progress.connect(self._batch_photo_progress)
         self.worker.finished_ok.connect(self._batch_finished)
+        self.worker.finished.connect(self._batch_worker_finished)
         self.worker.start()
 
     def _batch_progress(self, done: int, total: int, filename: str) -> None:
@@ -1010,8 +1041,10 @@ class HumanProWindow(QMainWindow):
         self.status.setText(
             f"Пакет {state}: успешно {succeeded}, ошибок {failed} • {self.output_dir}"
         )
+    def _batch_worker_finished(self) -> None:
         self.worker = None
         self._set_busy(False)
+        self._resume_current_preview()
 
     def _set_busy(self, busy: bool) -> None:
         for button in (
@@ -1181,9 +1214,7 @@ class HumanProWindow(QMainWindow):
         if not Path(filename).suffix:
             filename += ".jpg" if "JPEG" in selected_filter else (".tif" if "TIFF" in selected_filter else ".png")
 
-        for preview_worker in self.preview_workers:
-            preview_worker.cancel()
-        self.pending_preview = None
+        self._quiesce_preview_workers()
         self.open_button.setEnabled(False)
         self.queue.setEnabled(False)
         self.export_button.setEnabled(False)
@@ -1208,11 +1239,17 @@ class HumanProWindow(QMainWindow):
         self.export_worker.progress.connect(self._single_export_progress)
         self.export_worker.finished_ok.connect(self._export_succeeded)
         self.export_worker.failed.connect(self._export_failed)
+        self.export_worker.finished.connect(self._export_worker_finished)
         self.export_worker.start()
 
     def _single_export_progress(self, value: int, message: str) -> None:
         self.export_progress.setValue(value)
         self.export_progress.setFormat(f"%p% • {message}")
+
+    def _export_worker_finished(self) -> None:
+        self.export_worker = None
+        self._finish_export_ui()
+        self._resume_current_preview()
 
     def _finish_export_ui(self) -> None:
         self.open_button.setEnabled(True)
@@ -1230,11 +1267,9 @@ class HumanProWindow(QMainWindow):
         self.body_clear_button.setEnabled(body_enabled and bool(self.body_operations))
 
     def _export_succeeded(self, message: str) -> None:
-        self._finish_export_ui()
         self.status.setText(message)
 
     def _export_failed(self, message: str) -> None:
-        self._finish_export_ui()
         self.export_progress.setFormat("Ошибка экспорта")
         self.status.setText(f"Ошибка экспорта: {message}")
         QMessageBox.warning(self, "HumanPro", message)
@@ -1243,14 +1278,14 @@ class HumanProWindow(QMainWindow):
         if self.worker is not None and self.worker.isRunning():
             self.worker.cancel()
             self.worker.wait()
-        for preview_worker in self.preview_workers:
-            if preview_worker.isRunning():
-                preview_worker.wait()
+        self._quiesce_preview_workers()
         for worker in self.thumbnail_workers:
             if worker.isRunning():
                 worker.wait()
         if self.export_worker is not None and self.export_worker.isRunning():
             self.export_worker.wait()
+        if self.ai_worker is not None and self.ai_worker.isRunning():
+            self.ai_worker.wait()
         event.accept()
 
 
