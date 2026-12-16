@@ -109,6 +109,16 @@ jobs:
           if ($process.ExitCode -ne 0) {
             throw "Packaged MediaPipe and BiSeNet self-test failed (exit $($process.ExitCode))"
           }
+      - name: Test packaged ABPN model inference
+        shell: pwsh
+        run: |
+          $env:HUMANPRO_ABPN_SELF_TEST_REPORT = Join-Path $env:RUNNER_TEMP "humanpro-abpn-runtime-selftest.txt"
+          $process = Start-Process -FilePath (Resolve-Path "dist/HumanPro/HumanPro.exe") -ArgumentList "--self-test-abpn-runtime" -Wait -PassThru
+          if (-not (Test-Path $env:HUMANPRO_ABPN_SELF_TEST_REPORT)) {
+            throw "Packaged ABPN self-test did not create its report (process exit $($process.ExitCode))"
+          }
+          Get-Content $env:HUMANPRO_ABPN_SELF_TEST_REPORT
+          if ($process.ExitCode -ne 0) { throw "Packaged ABPN inference failed (exit $($process.ExitCode))" }
       - name: Zip portable build
         shell: pwsh
         run: |
