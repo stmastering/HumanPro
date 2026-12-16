@@ -17,8 +17,9 @@ from PySide6.QtWidgets import (
 
 SUPPORTED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}
 THUMBNAIL_ROLE = int(Qt.ItemDataRole.UserRole) + 1
-TILE_SIZE = QSize(166, 124)
-CELL_SIZE = QSize(182, 140)
+STRENGTH_ROLE = int(Qt.ItemDataRole.UserRole) + 2
+TILE_SIZE = QSize(166, 104)
+CELL_SIZE = QSize(182, 164)
 
 
 def collect_image_paths(paths: list[Path]) -> list[Path]:
@@ -79,6 +80,7 @@ class BatchGrid(QListWidget):
     """Horizontal filmstrip: thumbnails are painted from item data, not child widgets."""
     files_dropped = Signal(list)
     remove_requested = Signal(str)
+    strength_changed = Signal(str, int)
 
     def __init__(self) -> None:
         super().__init__()
@@ -101,6 +103,7 @@ class BatchGrid(QListWidget):
         self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setWordWrap(False)
+        self._strength_drag_path: str | None = None
         self.setItemDelegate(_FilmstripDelegate(self))
         self.setStyleSheet(
             "QListWidget{background:#17191d;border:1px solid #353a42;border-radius:8px;padding:6px;}"
@@ -115,6 +118,23 @@ class BatchGrid(QListWidget):
             return
         super().wheelEvent(event)
 
+    def set_photo_strength(self, filename: str, value: int) -> None:
+        for row in range(self.count()):
+            item = self.item(row)
+            if item.data(Qt.ItemDataRole.UserRole) == filename:
+                item.setData(STRENGTH_ROLE, int(value))
+                self.viewport().update(self.visualItemRect(item))
+                return
+
+    def _set_strength_from_position(self, item, x: int) -> None:
+        rect = self.visualItemRect(item).adjusted(8, 8, -8, -8)
+        left, right = rect.left() + 10, rect.right() - 34
+        value = int(round(max(0, min(1, (x - left) / max(1, right - left))) * 100))
+        item.setData(STRENGTH_ROLE, value)
+        filename = str(item.data(Qt.ItemDataRole.UserRole))
+        self.strength_changed.emit(filename, value)
+        self.viewport().update(rect)
+
     def mousePressEvent(self, event) -> None:
         item = self.itemAt(event.position().toPoint())
         if item is not None and event.button() == Qt.MouseButton.LeftButton:
@@ -124,7 +144,31 @@ class BatchGrid(QListWidget):
                 self.remove_requested.emit(str(item.data(Qt.ItemDataRole.UserRole)))
                 event.accept()
                 return
+            slider_y = rect.bottom() - 27
+            if slider_y - 9 <= event.position().y() <= slider_y + 9:
+                self.setCurrentItem(item)
+                self._strength_drag_path = str(item.data(Qt.ItemDataRole.UserRole))
+                self._set_strength_from_position(item, int(event.position().x()))
+                event.accept()
+                return
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._strength_drag_path is not None:
+            item = next((self.item(i) for i in range(self.count())
+                         if self.item(i).data(Qt.ItemDataRole.UserRole) == self._strength_drag_path), None)
+            if item is not None:
+                self._set_strength_from_position(item, int(event.position().x()))
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._strength_drag_path is not None:
+            self._strength_drag_path = None
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls():
@@ -154,23 +198,37 @@ class BatchGrid(QListWidget):
 class _FilmstripDelegate(QStyledItemDelegate):
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         rect = option.rect.adjusted(8, 8, -8, -8)
+        image_rect = rect.adjusted(0, 0, 0, -34)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QPen(Qt.GlobalColor.transparent, 0))
         painter.setBrush(Qt.GlobalColor.black)
-        painter.drawRoundedRect(rect, 7, 7)
+        painter.drawRoundedRect(image_rect, 7, 7)
         pixmap = index.data(THUMBNAIL_ROLE)
         if isinstance(pixmap, QPixmap) and not pixmap.isNull():
             target = pixmap.size()
-            target.scale(rect.size(), Qt.AspectRatioMode.KeepAspectRatio)
-            image_rect = QRect(0, 0, target.width(), target.height())
-            image_rect.moveCenter(rect.center())
-            painter.drawPixmap(image_rect, pixmap)
+            target.scale(image_rect.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            thumb_rect = QRect(0, 0, target.width(), target.height())
+            thumb_rect.moveCenter(image_rect.center())
+            painter.drawPixmap(thumb_rect, pixmap)
         border = Qt.GlobalColor.darkGray if not selected else Qt.GlobalColor.cyan
         painter.setPen(QPen(border, 2 if selected else 1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(rect, 7, 7)
+        painter.drawRoundedRect(image_rect, 7, 7)
+        strength = int(index.data(STRENGTH_ROLE) if index.data(STRENGTH_ROLE) is not None else 70)
+        bar_left, bar_right = rect.left() + 10, rect.right() - 34
+        bar_y = rect.bottom() - 19
+        painter.setPen(QPen(Qt.GlobalColor.darkGray, 4))
+        painter.drawLine(bar_left, bar_y, bar_right, bar_y)
+        handle_x = round(bar_left + (bar_right - bar_left) * strength / 100)
+        painter.setPen(QPen(QColor("#d97732"), 4))
+        painter.drawLine(bar_left, bar_y, handle_x, bar_y)
+        painter.setPen(QPen(QColor("#f0a15e"), 1))
+        painter.setBrush(QColor("#f0a15e"))
+        painter.drawEllipse(QRect(handle_x - 5, bar_y - 5, 10, 10))
+        painter.setPen(QPen(Qt.GlobalColor.white, 1))
+        painter.drawText(QRect(bar_right + 3, bar_y - 10, 31, 20), Qt.AlignmentFlag.AlignCenter, f"{strength}%")
         close_rect = QRect(rect.right() - 25, rect.top() + 4, 21, 21)
         painter.setPen(QPen(Qt.GlobalColor.white, 1))
         painter.setBrush(Qt.GlobalColor.black)
