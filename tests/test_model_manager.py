@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from humanpro.model_manager import ASSETS, _expected_sha256, _is_valid, asset_path, sha256_file
+from humanpro.model_manager import ASSETS, _is_valid, asset_path, sha256_file
 
 
 def test_asset_paths_are_per_user_and_hashes_are_configured(tmp_path: Path) -> None:
