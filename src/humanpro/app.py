@@ -969,20 +969,26 @@ class HumanProWindow(QMainWindow):
             if worker.isRunning():
                 worker.wait()
         self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
+        self.pending_ai_generation = None
         if self.ai_worker is not None and self.ai_worker.isRunning():
             self.ai_worker.wait()
         self.pending_preview = None
 
     def _resume_current_preview(self) -> None:
-        if (
-            self.preview_original is not None
-            and self.preview_mask is None
-            and not self.preview_workers
-            and self.worker is None
-            and self.export_worker is None
-        ):
+        if self.worker is not None or self.export_worker is not None:
+            return
+        if self.preview_original is None:
+            return
+        if self.preview_mask is None and not self.preview_workers:
             self.pending_preview = (self.preview_original, self.preview_generation)
             self._cleanup_preview_workers()
+        elif (
+            self.preview_mask is not None
+            and self.preview_ai is None
+            and self.preview_boxes
+            and self.ai_toggle.isChecked()
+        ):
+            self._toggle_ai(True)
 
     def _update_run_state(self) -> None:
         self.run_button.setEnabled(
@@ -1041,6 +1047,7 @@ class HumanProWindow(QMainWindow):
         self.status.setText(
             f"Пакет {state}: успешно {succeeded}, ошибок {failed} • {self.output_dir}"
         )
+
     def _batch_worker_finished(self) -> None:
         self.worker = None
         self._set_busy(False)
