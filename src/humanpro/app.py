@@ -31,6 +31,7 @@ from humanpro.batch_grid import (
     ThumbnailWorker,
     collect_image_paths,
 )
+from humanpro.abpn import get_abpn_engine
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import blend_masked_preview
 from humanpro.model_manager import download_asset
@@ -40,7 +41,6 @@ from humanpro.portrait_ai import (
     LiteRTPersonSegmenter,
     build_portrait_mask,
 )
-from humanpro.abpn import get_abpn_engine
 
 PREVIEW_MAX_EDGE = 1536  # keep interactive preview memory bounded; exports remain full resolution
 
