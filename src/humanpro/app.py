@@ -478,7 +478,7 @@ def _application_icon() -> QIcon:
 class HumanProWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("AP")
+        self.setWindowTitle("Auto-Portraits")
         self.setWindowIcon(_application_icon())
         self.tray_icon: QSystemTrayIcon | None = None
         self._setup_tray_icon()
@@ -612,9 +612,18 @@ class HumanProWindow(QMainWindow):
         top = QHBoxLayout()
         top.setContentsMargins(2, 4, 2, 8)
         top.setSpacing(10)
+        self.brand_icon = QLabel()
+        self.brand_icon.setObjectName("brandIcon")
+        self.brand_icon.setFixedSize(34, 34)
+        brand_icon = _application_icon()
+        if not brand_icon.isNull():
+            self.brand_icon.setPixmap(
+                brand_icon.pixmap(32, 32)
+            )
+        top.addWidget(self.brand_icon)
         self.brand_label = QLabel(
-            '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Human </span>'
-            '<span style="color:#e8792e;font-size:23px;font-weight:800;">Pro</span>'
+            '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
+            '<span style="color:#e8792e;font-size:23px;font-weight:800;">Portraits</span>'
         )
         self.brand_label.setTextFormat(Qt.TextFormat.RichText)
         self.brand_label.setObjectName("brandLabel")
@@ -1350,7 +1359,7 @@ class HumanProWindow(QMainWindow):
     def _export_failed(self, message: str) -> None:
         self.export_progress.setFormat("Ошибка экспорта")
         self.status.setText(f"Ошибка экспорта: {message}")
-        QMessageBox.warning(self, "HumanPro", message)
+        QMessageBox.warning(self, "Auto-Portraits", message)
 
     def _setup_tray_icon(self) -> None:
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -1359,9 +1368,9 @@ class HumanProWindow(QMainWindow):
         if icon.isNull():
             return
         self.tray_icon = QSystemTrayIcon(icon, self)
-        self.tray_icon.setToolTip("AP — Portrait Retouch")
+        self.tray_icon.setToolTip("Auto-Portraits")
         menu = QMenu(self)
-        open_action = QAction("Открыть AP", self)
+        open_action = QAction("Открыть Auto-Portraits", self)
         open_action.triggered.connect(self.showNormal)
         open_action.triggered.connect(self.raise_)
         open_action.triggered.connect(self.activateWindow)
@@ -1469,7 +1478,7 @@ def main() -> int:
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
     app.setApplicationName("AP")
-    app.setApplicationDisplayName("AP")
+    app.setApplicationDisplayName("Auto-Portraits")
     app.setOrganizationName("AP")
     window = HumanProWindow()
     window.show()
