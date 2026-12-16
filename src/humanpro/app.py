@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -24,9 +24,9 @@ from PySide6.QtWidgets import (
 )
 
 from humanpro.batch_grid import (
-    BatchGrid,
     CELL_SIZE,
     THUMBNAIL_ROLE,
+    BatchGrid,
     ThumbnailWorker,
     collect_image_paths,
 )
