@@ -5,7 +5,7 @@ permissions:
 
 on:
   push:
-    branches: [main, work/portrait-mask-filmstrip, feature/group-photo-face-detection, feature/retouchformer-integration, feature/retouchformer-onnx-onefile, feature/retouchformer-onnx-runtime, feature/ai-retouch-clean-ui]
+    branches: [main, work/portrait-mask-filmstrip, feature/group-photo-face-detection, feature/retouchformer-integration, feature/retouchformer-onnx-onefile, feature/retouchformer-onnx-runtime, feature/ai-retouch-clean-ui, feature/retouch-strength-cache-filmstrip]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [feature/retouchformer-onnx-onefile, feature/retouchformer-onnx-runtime]
