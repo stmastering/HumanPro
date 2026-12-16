@@ -400,11 +400,9 @@ class ExportWorker(QThread):
         strength: int,
         body_operations: list[dict[str, object]],
         lock_background: bool,
-        use_retouchformer: bool = False,
     ) -> None:
         super().__init__()
         self.image = image
-        self.use_retouchformer = use_retouchformer
         self.destination = destination
         self.strength = strength
         self.body_operations = body_operations
@@ -416,13 +414,12 @@ class ExportWorker(QThread):
         try:
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
             face_mask = prepare_mask(self.image, masker, None)
-            if self.use_retouchformer:
-                boxes = masker.face_boxes(self.image)
-                result = get_retouchformer_engine().retouch(
-                    self.image, face_mask, boxes, strength=self.strength / 100.0
-                )
-            else:
-                result = retouch_image_tiled(self.image, face_mask, self.strength)
+            boxes = masker.face_boxes(self.image)
+            if not boxes:
+                raise RuntimeError("Лица не обнаружены")
+            result = get_retouchformer_engine().retouch(
+                self.image, face_mask, boxes, strength=self.strength / 100.0
+            )
             if self.body_operations:
                 segmenter = LiteRTPersonSegmenter(
                     download_asset("selfie_segmentation")
@@ -1081,7 +1078,6 @@ class HumanProWindow(QMainWindow):
             self.strength.value(),
             [dict(operation) for operation in self.body_operations],
             self.lock_background.isChecked(),
-            use_retouchformer=True,
         )
         self.export_worker.finished_ok.connect(self._export_succeeded)
         self.export_worker.failed.connect(self._export_failed)
