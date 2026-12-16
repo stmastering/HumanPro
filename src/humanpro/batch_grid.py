@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QListView,
     QListWidget,
-    QListWidgetItem,
     QStyledItemDelegate,
     QStyle,
     QStyleOptionViewItem,
