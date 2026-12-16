@@ -41,7 +41,7 @@ from humanpro.portrait_ai import (
 )
 from humanpro.retouchformer import get_retouchformer_engine
 
-PREVIEW_MAX_EDGE = 1024
+PREVIEW_MAX_EDGE = 2048
 
 
 def prepare_person_mask(image: np.ndarray, segmenter: LiteRTPersonSegmenter) -> np.ndarray:
@@ -298,6 +298,7 @@ class PreviewWorker(QThread):
 
 class BatchWorker(QThread):
     progress = Signal(int, int, str)
+    photo_progress = Signal(str, int, str)
     finished_ok = Signal(int, int, str)
 
     def __init__(self, files: list[Path], output_dir: Path, strengths: dict[str, int]) -> None:
@@ -329,17 +330,27 @@ class BatchWorker(QThread):
                 if self._cancel_requested:
                     break
                 self.progress.emit(index - 1, total, source_path.name)
+                self.photo_progress.emit(str(source_path), 0, "Подготовка")
                 try:
                     encoded = np.fromfile(str(source_path), dtype=np.uint8)
                     image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
+                    self.photo_progress.emit(str(source_path), 8, "Поиск лиц")
                     mask = prepare_mask(image, masker, None)
+                    self.photo_progress.emit(str(source_path), 28, "Анализ кожи")
                     boxes = masker.face_boxes(image)
                     if not boxes:
                         raise RuntimeError("Лица не обнаружены")
+                    self.photo_progress.emit(str(source_path), 35, f"Найдено лиц: {len(boxes)}")
                     strength = self.strengths.get(str(source_path.resolve()), 70)
-                    result = engine.retouch(image, mask, boxes, strength=strength / 100.0)
+                    result = engine.retouch(
+                        image, mask, boxes, strength=strength / 100.0,
+                        progress=lambda done, count: self.photo_progress.emit(
+                            str(source_path), 35 + round(55 * done / count),
+                            f"Ретушь лица {done}/{count}",
+                        ),
+                    )
                     destination = self.output_dir / f"{source_path.stem}_humanpro.jpg"
                     extension = destination.suffix.lower() or ".jpg"
                     success, encoded_output = cv2.imencode(
@@ -349,8 +360,10 @@ class BatchWorker(QThread):
                         raise OSError("Could not encode output image")
                     encoded_output.tofile(str(destination))
                     succeeded += 1
-                except (ValueError, OSError, cv2.error, RuntimeError):
+                    self.photo_progress.emit(str(source_path), 100, "Готово")
+                except (ValueError, OSError, cv2.error, RuntimeError) as exc:
                     failed += 1
+                    self.photo_progress.emit(str(source_path), -1, str(exc))
                 self.progress.emit(index, total, source_path.name)
         finally:
             if masker is not None:
@@ -377,11 +390,16 @@ class RetouchFormerPreviewWorker(QThread):
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
             boxes = masker.face_boxes(self.image)
             if not boxes:
-                raise RuntimeError("Retuch-AI: лица не обнаружены.")
+                raise RuntimeError("Retouch-AI: лица не обнаружены.")
             self.progress.emit(25, 100)
             engine = get_retouchformer_engine()
-            self.progress.emit(65, 100)
-            result = engine.retouch(self.image, self.mask, boxes, strength=1.0)
+            self.progress.emit(30, 100)
+            result = engine.retouch(
+                self.image, self.mask, boxes, strength=1.0,
+                progress=lambda done, count: self.progress.emit(
+                    30 + round(65 * done / count), 100
+                ),
+            )
             self.progress.emit(100, 100)
             self.completed.emit(self.generation, result)
         except Exception as exc:  # noqa: BLE001 - report model/runtime failures to the UI
@@ -504,18 +522,10 @@ class HumanProWindow(QMainWindow):
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
         self.queue_count = QLabel("0 ФОТО")
         self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;letter-spacing:1px;padding:3px 4px;")
-        self.ai_progress = QProgressBar()
-        self.ai_progress.setRange(0, 100)
-        self.ai_progress.setValue(0)
-        self.ai_progress.setTextVisible(False)
-        self.ai_progress.setFixedHeight(5)
-        self.ai_progress.setStyleSheet("QProgressBar { background:#383838; border:0; border-radius:2px; } QProgressBar::chunk { background:#d97732; border-radius:2px; }")
-        self.ai_progress.hide()
         self.preview_frame = QWidget()
         preview_layout = QVBoxLayout(self.preview_frame)
         preview_layout.setContentsMargins(0, 0, 0, 0)
         preview_layout.setSpacing(0)
-        preview_layout.addWidget(self.ai_progress)
         preview_layout.addWidget(self.preview)
         self.queue = BatchGrid()
         self.queue.setMinimumHeight(166)
@@ -729,7 +739,6 @@ class HumanProWindow(QMainWindow):
         self.preview.offset = QPointF(0.0, 0.0)
         self.preview.processed_border = False
         self.preview.set_image(QPixmap())
-        self.ai_progress.hide()
         self.ai_toggle.blockSignals(True)
         self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
@@ -843,6 +852,7 @@ class HumanProWindow(QMainWindow):
         self.preview_ai = None
         self.preview.processed_border = False
         self.current_preview_cache_key = self._preview_cache_key(path)
+        self.queue.set_photo_progress(str(path), -1)
         self.strength.blockSignals(True)
         self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 70))
         self.strength.blockSignals(False)
@@ -863,6 +873,10 @@ class HumanProWindow(QMainWindow):
             self.preview_mask = mask.copy()
             self.preview_ai = ai_result.copy() if ai_result is not None else None
             self.preview_person_mask = person_mask.copy() if person_mask is not None else None
+            self.queue.set_photo_progress(
+                str(path), 100 if ai_result is not None else -1,
+                "Готово" if ai_result is not None else "",
+            )
             self.ai_toggle.setEnabled(bool(np.any(self.preview_mask)))
             self.body_toggle.setEnabled(self.preview_person_mask is not None)
             self.compare_button.setEnabled(self.preview_ai is not None)
@@ -943,11 +957,15 @@ class HumanProWindow(QMainWindow):
             self.batch_files.copy(), self.output_dir, dict(self.photo_strengths)
         )
         self.worker.progress.connect(self._batch_progress)
+        self.worker.photo_progress.connect(self._batch_photo_progress)
         self.worker.finished_ok.connect(self._batch_finished)
         self.worker.start()
 
     def _batch_progress(self, done: int, total: int, filename: str) -> None:
         self.status.setText(f"Пакетная обработка: {done}/{total} • {filename}")
+
+    def _batch_photo_progress(self, filename: str, value: int, status: str) -> None:
+        self.queue.set_photo_progress(filename, value, status)
 
     def _batch_finished(self, succeeded: int, failed: int, state: str) -> None:
         self.status.setText(
@@ -1010,8 +1028,8 @@ class HumanProWindow(QMainWindow):
             if self.ai_worker.generation != self.preview_generation:
                 self.pending_ai_generation = self.preview_generation
             return
-        self.ai_progress.setValue(0)
-        self.ai_progress.show()
+        if self.image_path is not None:
+            self.queue.set_photo_progress(str(self.image_path), 0, "AI-ретушь")
         self.ai_worker = RetouchFormerPreviewWorker(
             self.preview_original.copy(), self.preview_mask.copy(), self.preview_generation
         )
@@ -1030,8 +1048,11 @@ class HumanProWindow(QMainWindow):
             self._toggle_ai(True)
 
     def _ai_progress_update(self, value: int, maximum: int) -> None:
-        self.ai_progress.setRange(0, maximum)
-        self.ai_progress.setValue(value)
+        if self.image_path is not None:
+            self.queue.set_photo_progress(
+                str(self.image_path), round(value / maximum * 100) if maximum else 0,
+                "AI-ретушь",
+            )
 
     def _ai_preview_ready(self, generation: int, result: np.ndarray) -> None:
         if generation != self.preview_generation:
@@ -1051,7 +1072,8 @@ class HumanProWindow(QMainWindow):
             self.ai_toggle.blockSignals(True)
             self.ai_toggle.setChecked(True)
             self.ai_toggle.blockSignals(False)
-            self.ai_progress.hide()
+            if self.image_path is not None:
+                self.queue.set_photo_progress(str(self.image_path), -1, message)
             self.preview.processed_border = False
             self.preview.update()
             self.status.setText(f"AI недоступен: {message}")
