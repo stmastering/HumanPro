@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from humanpro.batch_grid import BatchGrid, ThumbnailTile, ThumbnailWorker, collect_image_paths
+from humanpro.batch_grid import BatchGrid, ThumbnailWorker, collect_image_paths, THUMBNAIL_ROLE, CELL_SIZE
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import (
     blend_masked_preview,
@@ -609,17 +609,16 @@ class HumanProWindow(QMainWindow):
             dimensions = reader.size()
             width = dimensions.width() if dimensions.isValid() else 1
             height = dimensions.height() if dimensions.isValid() else 1
-            tile = ThumbnailTile(str(path), width, height)
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, str(path))
-            item.setSizeHint(QSize(182, 140))
+            item.setSizeHint(CELL_SIZE)
             self.queue.addItem(item)
-            self.queue.setItemWidget(item, tile)
-            tile.remove_requested.connect(self._remove_batch_photo)
+
 
         self.queue_count.setText(f"МАСКА  /  {len(self.batch_files)} ФОТО")
         self._highlight_queue_selection()
         self._update_run_state()
+        self.queue.remove_requested.connect(self._remove_batch_photo)
         if added:
             self.queue.setCurrentRow(first_new_row)
             worker = ThumbnailWorker(added)
@@ -638,9 +637,6 @@ class HumanProWindow(QMainWindow):
         if row < 0:
             return
         item = self.queue.takeItem(row)
-        tile = self.queue.itemWidget(item)
-        if tile is not None:
-            tile.deleteLater()
         del item
         self.batch_files.pop(row)
         if self.queue.count():
@@ -655,11 +651,8 @@ class HumanProWindow(QMainWindow):
             item = self.queue.item(index)
             if item.data(Qt.ItemDataRole.UserRole) != filename:
                 continue
-            tile = self.queue.itemWidget(item)
-            if isinstance(tile, ThumbnailTile):
-                tile.set_thumbnail(QPixmap.fromImage(image), width, height)
-                item.setSizeHint(tile.sizeHint())
-                self.queue.doItemsLayout()
+            item.setData(THUMBNAIL_ROLE, QPixmap.fromImage(image))
+            self.queue.viewport().update(self.queue.visualItemRect(item))
             break
 
     def _cleanup_thumbnail_workers(self) -> None:
@@ -668,16 +661,7 @@ class HumanProWindow(QMainWindow):
         ]
 
     def _highlight_queue_selection(self, *_: object) -> None:
-        for index in range(self.queue.count()):
-            tile = self.queue.itemWidget(self.queue.item(index))
-            if isinstance(tile, ThumbnailTile):
-                selected = index == self.queue.currentRow()
-                border = "#d97732" if selected else "#343434"
-                thickness = 2 if selected else 1
-                tile.preview.setStyleSheet(
-                    "background:#141414;color:#777;"
-                    f"border:{thickness}px solid {border};border-radius:6px;"
-                )
+        self.queue.viewport().update()
 
     def _sync_batch_order(self, *_: object) -> None:
         self.batch_files = [
