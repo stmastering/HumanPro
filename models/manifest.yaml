@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 distribution_policy:
   build_type: personal_research
   installer_contains_model_weights: true
@@ -6,10 +6,16 @@ distribution_policy:
     - face_landmarker.task
     - selfie_segmenter.tflite
     - resnet18_v2.onnx
+    - skin-smooth-512-gpu.tflite
+    - skin-blemish-768-gpu.tflite
   install_location: "models/ inside the application bundle"
   fallback_cache: "%APPDATA%/HumanPro/models"
   download_policy: "Only download a missing runtime asset; HTTPS and pinned SHA-256"
-  offline_policy: "The three runtime models work offline from the installed bundle"
+  offline_policy: "All five runtime models work offline from the installed bundle"
+  runtime_pruning:
+    excluded_optional_packages: [Pillow, matplotlib, sounddevice]
+    rationale: "Pillow is build-only for icon generation; matplotlib and sounddevice are not imported by the AP runtime entry points."
+    verification: "Windows packaged self-tests must pass after pruning."
 
 runtime_assets:
   - id: face_landmarker
@@ -47,6 +53,24 @@ runtime_assets:
       left_ear: 7
       right_ear: 8
       excluded_eyes_brows_lips_mouth: [2, 3, 4, 5, 6, 9, 11, 12, 13]
+
+  - id: abpn_smooth
+    file: skin-smooth-512-gpu.tflite
+    role: neural_skin_smoothing_blend_map
+    runtime: ai-edge-litert
+    source: https://huggingface.co/ellyxeo/skin-retouch-gpu/resolve/main/skin-smooth-512-gpu.tflite.gz
+    license: Apache-2.0
+    sha256: c50b14b594f5136bccbf35ff11ea20c075f681ad4d088ecbc24466cdab52b043
+    bundled: true
+
+  - id: abpn_blemish
+    file: skin-blemish-768-gpu.tflite
+    role: neural_skin_blemish_detection
+    runtime: ai-edge-litert
+    source: https://huggingface.co/ellyxeo/skin-retouch-gpu/resolve/main/skin-blemish-768-gpu.tflite.gz
+    license: Apache-2.0
+    sha256: 8dce541ec9c75fec40e85433832b4c781b9b7d7f23dfcbc93635bd222fdccfc5
+    bundled: true
 
   - id: blazeface
     file: blazeface.tfl
