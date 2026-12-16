@@ -1,6 +1,6 @@
 # Third-party notices
 
-HumanPro is configured here as a personal research build. The license of the application code does not override the license of a model checkpoint or its training dataset. This notice records the status supplied with the research specification; entries marked unverified are not represented as cleared.
+AP is configured here as a personal research build. The license of the application code does not override the license of a model checkpoint or its training dataset. This notice records the status supplied with the research specification; entries marked unverified are not represented as cleared.
 
 ## Models bundled in the Windows build
 
@@ -26,7 +26,7 @@ The MediaPipe weights and BiSeNet ONNX parser are downloaded and hash-verified d
 - SHA-256: `e2be78c67f667d59d2ab4a21071b00954824c4c3b329dd92593afd319dd70a16`
 - Code license: MIT (yakhyo/face-parsing).
 - Weight terms: non-commercial research only; trained on CelebAMask-HQ, whose dataset terms are non-commercial.
-- Use: semantic face parsing; HumanPro combines skin (1), nose (10), neck (14) and softly weighted outer ears (7, 8), while protecting brows, eyes, lips and mouth.
+- Use: semantic face parsing; AP combines skin (1), nose (10), neck (14) and softly weighted outer ears (7, 8), while protecting brows, eyes, lips and mouth.
 - Runtime: ONNX Runtime CPU (MIT; Microsoft); its license text is included in `LICENSES/ONNX-Runtime-MIT.txt`. The BiSeNet repository MIT license is included in `LICENSES/BiSeNet-MIT.txt`.
 - The checkpoint remains non-commercial research-only regardless of the permissive code license; do not use this build commercially.
 
@@ -48,9 +48,9 @@ The supplied archive contains a coordinated ML Kit face-detector asset set, not 
 - fssd_25_8bit_*.tflite and fssd_medium_8bit_*.tflite — alternate quantized detector networks, paired with fssd_anchors_v2.pb or fssd_anchors_v5.pb.
 - LMprec_600.emd, BCLjoy_200.emd, BCLlefteyeclosed_200.emd, BCLrighteyeclosed_200.emd and MFT_fssd_*.pb are associated auxiliary assets in the same archive.
 
-The supplied tensor shapes were inspected from the FlatBuffer metadata; this does not establish image preprocessing, output decoding, anchor generation, landmark coordinate semantics, or detection quality. Public ML Kit runtime logs show these model files being loaded by libface_detector_v2_jni.so; the archive does not contain that native engine. Therefore the assets cannot be activated by simply copying them into HumanPro or passing them to the existing LiteRT segmentation wrapper.
+The supplied tensor shapes were inspected from the FlatBuffer metadata; this does not establish image preprocessing, output decoding, anchor generation, landmark coordinate semantics, or detection quality. Public ML Kit runtime logs show these model files being loaded by libface_detector_v2_jni.so; the archive does not contain that native engine. Therefore the assets cannot be activated by simply copying them into AP or passing them to the existing LiteRT segmentation wrapper.
 
-License/redistribution terms for these exact model weights and auxiliary files are not verified. They remain research-only and are not included in the Windows installer. HumanPro continues to use the independently pinned Apache-2.0 MediaPipe Face Landmarker for face detection and landmarks.
+License/redistribution terms for these exact model weights and auxiliary files are not verified. They remain research-only and are not included in the Windows installer. AP continues to use the independently pinned Apache-2.0 MediaPipe Face Landmarker for face detection and landmarks.
 
 ### Alibaba DAMO ABPN skin retouching (LiteRT conversion)
 
@@ -61,7 +61,7 @@ License/redistribution terms for these exact model weights and auxiliary files a
 - `skin-smooth-512-gpu.tflite` SHA-256: `c50b14b594f5136bccbf35ff11ea20c075f681ad4d088ecbc24466cdab52b043`.
 - `skin-blemish-768-gpu.tflite` SHA-256: `8dce541ec9c75fec40e85433832b4c781b9b7d7f23dfcbc93635bd222fdccfc5`.
 - The published conversion contains the blend-layer generator and blemish detector, but not the original inpainting network or a skin segmentation graph.
-- HumanPro retains its existing MediaPipe landmarks and BiSeNet skin mask. Detected blemishes are filled using OpenCV Telea inpainting; this fill stage is classical image processing, not a neural inpainting model.
+- AP retains its existing MediaPipe landmarks and BiSeNet skin mask. Detected blemishes are filled using OpenCV Telea inpainting; this fill stage is classical image processing, not a neural inpainting model.
 - Runtime: LiteRT CPU interpreter. GPU delegate execution on Windows/AMD hardware is not claimed or assumed.
 
 ## Runtime libraries

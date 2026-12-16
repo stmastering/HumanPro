@@ -1,13 +1,13 @@
-# HumanPro
+# AP
 
-HumanPro is a local-first Windows portrait editor. Images are processed on the user's computer; the application does not upload photos.
+AP is a local-first Windows portrait editor. Images are processed on the user's computer; the application does not upload photos.
 
 ## Working application features
 
 - Dark photo-editor workspace with a central preview, zoom/pan and before/after comparison.
 - Face detection and 478-point facial landmarks through MediaPipe Face Landmarker.
 - Face-aware smoothing through an editable soft mask. Eyes, eyebrows and lips are excluded from the smoothing region.
-- Alibaba DAMO ABPN skin retouching: learned smoothing at 512×512 plus learned blemish detection at 768×768; results are composited only through the existing HumanPro skin mask.
+- Alibaba DAMO ABPN skin retouching: learned smoothing at 512×512 plus learned blemish detection at 768×768; results are composited only through the existing AP skin mask.
 - Person segmentation through LiteRT, used separately by Body Reshape; it is not a prerequisite for face retouch.
 - Body Reshape with a fixed-height frame and left/right width handles.
 - Batch grid with asynchronous thumbnails, file drop from Explorer, internal drag-reordering and sequential export.
@@ -16,7 +16,7 @@ HumanPro is a local-first Windows portrait editor. Images are processed on the u
 
 ## Processing limits
 
-HumanPro uses the Alibaba DAMO ABPN blend-layer generator for skin smoothing and its companion neural blemish detector. Detected blemishes are filled with OpenCV Telea inpainting because the public LiteRT conversion does not include DAMO's original inpainting network. The final result is restricted by the existing HumanPro BiSeNet skin mask; eyes, brows, lips and background are not processed. This is a research integration, not a claim of equivalence to FaceApp.
+AP uses the Alibaba DAMO ABPN blend-layer generator for skin smoothing and its companion neural blemish detector. Detected blemishes are filled with OpenCV Telea inpainting because the public LiteRT conversion does not include DAMO's original inpainting network. The final result is restricted by the existing AP BiSeNet skin mask; eyes, brows, lips and background are not processed. This is a research integration, not a claim of equivalence to FaceApp.
 
 Body Reshape uses a classical OpenCV deformation field and a person mask. It is not a neural body-shape model. Complex backgrounds may show artifacts after strong deformation.
 
@@ -27,7 +27,7 @@ The application downloads two Apache-2.0 LiteRT assets from the published `ellyx
 - `skin-smooth-512-gpu.tflite` — 512×512 RGB blend-layer generator.
 - `skin-blemish-768-gpu.tflite` — 768×768 RGB blemish-probability detector.
 
-The two model graphs run through LiteRT. The published package does not include the original inpainting network, so HumanPro uses the neural detector to localize defects and OpenCV Telea as the fill stage. This is not presented as neural inpainting. GPU-delegate support is not assumed; unsupported systems use the LiteRT CPU interpreter.
+The two model graphs run through LiteRT. The published package does not include the original inpainting network, so AP uses the neural detector to localize defects and OpenCV Telea as the fill stage. This is not presented as neural inpainting. GPU-delegate support is not assumed; unsupported systems use the LiteRT CPU interpreter.
 
 ## Runtime models
 

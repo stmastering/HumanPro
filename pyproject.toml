@@ -3,9 +3,9 @@ requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "humanpro"
+name = "ap-portrait-editor"
 version = "0.1.0"
-description = "Independent local-first portrait editor"
+description = "AP — local-first portrait retouching editor"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
@@ -25,6 +25,7 @@ build = ["pyinstaller>=6.8,<7", "pytest>=8,<9", "ruff>=0.5,<1"]
 
 [project.scripts]
 humanpro = "humanpro.app:main"
+ap = "humanpro.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

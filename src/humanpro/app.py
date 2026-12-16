@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QMenu,
+    QSystemTrayIcon,
     QSlider,
     QVBoxLayout,
     QWidget,
@@ -339,7 +341,7 @@ class BatchWorker(QThread):
                             f"Ретушь лица {done}/{count}",
                         ),
                     )
-                    destination = self.output_dir / f"{source_path.stem}_humanpro.jpg"
+                    destination = self.output_dir / f"{source_path.stem}_AP.jpg"
                     extension = destination.suffix.lower() or ".jpg"
                     success, encoded_output = cv2.imencode(
                         extension, result, [cv2.IMWRITE_JPEG_QUALITY, 95]
@@ -460,10 +462,26 @@ class ExportWorker(QThread):
                 segmenter.close()
 
 
+def _application_icon() -> QIcon:
+    candidates = [
+        Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2])) / "assets" / "ap-logo.svg",
+        Path(__file__).resolve().parents[2] / "assets" / "ap-logo.svg",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            icon = QIcon(str(candidate))
+            if not icon.isNull():
+                return icon
+    return QIcon()
+
+
 class HumanProWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("HumanPro")
+        self.setWindowTitle("AP")
+        self.setWindowIcon(_application_icon())
+        self.tray_icon: QSystemTrayIcon | None = None
+        self._setup_tray_icon()
         self.resize(1240, 800)
         self.setMinimumSize(900, 720)
         self.setAcceptDrops(True)
@@ -704,7 +722,7 @@ class HumanProWindow(QMainWindow):
             self.batch_files.append(path)
             added.append(path)
             if self.output_dir is None:
-                self.output_dir = path.parent / "HumanPro_Export"
+                self.output_dir = path.parent / "AP_Export"
 
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, str(path))
@@ -981,7 +999,7 @@ class HumanProWindow(QMainWindow):
     def _preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
             self.status.setText(f"Ошибка анализа: {message}")
-            QMessageBox.warning(self, "HumanPro", message)
+            QMessageBox.warning(self, "AP", message)
 
     def _cleanup_preview_workers(self) -> None:
         self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
@@ -1266,7 +1284,7 @@ class HumanProWindow(QMainWindow):
             return
         filename, selected_filter = QFileDialog.getSaveFileName(
             self, "Экспорт фото",
-            str(self.image_path.with_name(f"{self.image_path.stem}_humanpro.jpg")),
+            str(self.image_path.with_name(f"{self.image_path.stem}_AP.jpg")),
             "JPEG (*.jpg *.jpeg);;PNG (*.png);;TIFF (*.tif *.tiff)"
         )
         if not filename:
@@ -1333,6 +1351,35 @@ class HumanProWindow(QMainWindow):
         self.export_progress.setFormat("Ошибка экспорта")
         self.status.setText(f"Ошибка экспорта: {message}")
         QMessageBox.warning(self, "HumanPro", message)
+
+    def _setup_tray_icon(self) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        icon = _application_icon()
+        if icon.isNull():
+            return
+        self.tray_icon = QSystemTrayIcon(icon, self)
+        self.tray_icon.setToolTip("AP — Portrait Retouch")
+        menu = QMenu(self)
+        open_action = QAction("Открыть AP", self)
+        open_action.triggered.connect(self.showNormal)
+        open_action.triggered.connect(self.raise_)
+        open_action.triggered.connect(self.activateWindow)
+        exit_action = QAction("Выход", self)
+        exit_action.triggered.connect(QApplication.quit)
+        menu.addAction(open_action)
+        menu.addSeparator()
+        menu.addAction(exit_action)
+        self.tray_icon.setContextMenu(menu)
+        self.tray_icon.activated.connect(self._tray_activated)
+        self.tray_icon.show()
+
+    def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger,
+                      QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
 
     def closeEvent(self, event: object) -> None:
         if self.worker is not None and self.worker.isRunning():
@@ -1421,6 +1468,9 @@ def main() -> int:
 
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
+    app.setApplicationName("AP")
+    app.setApplicationDisplayName("AP")
+    app.setOrganizationName("AP")
     window = HumanProWindow()
     window.show()
     return app.exec()
