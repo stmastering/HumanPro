@@ -62,11 +62,13 @@ class RetouchFormerEngine:
     @staticmethod
     def _square_box(box: tuple[float, float, float, float], width: int, height: int):
         left, top, right, bottom = box
-        face_w, face_h = max(2.0, right-left), max(2.0, bottom-top)
+        face_w = max(2.0, right - left)
+        face_h = max(2.0, bottom - top)
         side = max(8, round(max(face_w * 1.55, face_h * 1.72)))
         cx = (left + right) * 0.5
         cy = (top + bottom) * 0.5 + face_h * 0.12
-        x0, y0 = round(cx-side/2), round(cy-side/2)
+        x0 = round(cx - side / 2)
+        y0 = round(cy - side / 2)
         return x0, y0, x0+side, y0+side
 
     def retouch(
@@ -90,7 +92,7 @@ class RetouchFormerEngine:
             for box in face_boxes:
                 x0, y0, x1, y1 = self._square_box(box, width, height)
                 pad_l, pad_t = max(0, -x0), max(0, -y0)
-                pad_r, pad_b = max(0, x1-width), max(0, y1-height)
+                pad_r, pad_b = max(0, x1 - width), max(0, y1 - height)
                 padded = cv2.copyMakeBorder(
                     bgr, pad_t, pad_b, pad_l, pad_r, cv2.BORDER_REPLICATE
                 )
@@ -98,7 +100,9 @@ class RetouchFormerEngine:
                 if crop.size == 0:
                     continue
                 rgb = cv2.cvtColor(
-                    cv2.resize(crop, (INPUT_SIZE, INPUT_SIZE), interpolation=cv2.INTER_AREA),
+                    cv2.resize(
+                        crop, (INPUT_SIZE, INPUT_SIZE), interpolation=cv2.INTER_AREA
+                    ),
                     cv2.COLOR_BGR2RGB,
                 )
                 tensor = self.torch.from_numpy(
@@ -106,9 +110,14 @@ class RetouchFormerEngine:
                 ).to(self.device)
                 prediction, _ = self.model(tensor)
                 predicted = prediction[0].detach().float().cpu().clamp(-1, 1).numpy()
-                predicted = ((predicted.transpose(1, 2, 0) + 1.0) * 127.5).clip(0, 255).astype(np.uint8)
+                predicted = (
+                    (predicted.transpose(1, 2, 0) + 1.0) * 127.5
+                ).clip(0, 255).astype(np.uint8)
                 predicted = cv2.cvtColor(
-                    cv2.resize(predicted, (crop.shape[1], crop.shape[0]), interpolation=cv2.INTER_CUBIC),
+                    cv2.resize(
+                        predicted, (crop.shape[1], crop.shape[0]),
+                        interpolation=cv2.INTER_CUBIC,
+                    ),
                     cv2.COLOR_RGB2BGR,
                 )
 
@@ -118,12 +127,16 @@ class RetouchFormerEngine:
                     continue
                 src_x0, src_y0 = dst_x0-x0, dst_y0-y0
                 src_x1, src_y1 = src_x0+dst_x1-dst_x0, src_y0+dst_y1-dst_y0
-                alpha = face_mask[dst_y0:dst_y1, dst_x0:dst_x1].astype(np.float32) / 255.0
+                alpha = (
+                    face_mask[dst_y0:dst_y1, dst_x0:dst_x1].astype(np.float32) / 255.0
+                )
                 alpha = cv2.GaussianBlur(alpha, (0, 0), sigmaX=1.2)
                 alpha = np.clip(alpha * amount, 0.0, 1.0)[..., None]
                 original = result[dst_y0:dst_y1, dst_x0:dst_x1]
                 generated = predicted[src_y0:src_y1, src_x0:src_x1].astype(np.float32)
-                result[dst_y0:dst_y1, dst_x0:dst_x1] = original * (1.0-alpha) + generated * alpha
+                result[dst_y0:dst_y1, dst_x0:dst_x1] = (
+                    original * (1.0 - alpha) + generated * alpha
+                )
 
         return np.clip(result, 0, 255).astype(np.uint8)
 
