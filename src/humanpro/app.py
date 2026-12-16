@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
-    QProgressBar,
     QPushButton,
     QSlider,
     QVBoxLayout,
@@ -346,7 +345,7 @@ class BatchWorker(QThread):
                     strength = self.strengths.get(str(source_path.resolve()), 75)
                     result = engine.retouch(
                         image, mask, boxes, strength=strength / 100.0,
-                        progress=lambda done, count: self.photo_progress.emit(
+                        progress=lambda done, count, source_path=source_path: self.photo_progress.emit(
                             str(source_path), 35 + round(55 * done / count),
                             f"Ретушь лица {done}/{count}",
                         ),
