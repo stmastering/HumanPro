@@ -1179,6 +1179,8 @@ class HumanProWindow(QMainWindow):
         self.status.setToolTip(
             "Доступные провайдеры: "
             + ", ".join(diagnostics["available_providers"])
+            + "\\nПамять процесса (МБ): "
+            + str(diagnostics["process_memory_mb"] or "недоступно")
             + "\\nПоследние времена инференса (с): "
             + ", ".join(map(str, diagnostics["recent_inference_seconds"]))
             + ("\\nОшибки DirectML: " + "; ".join(diagnostics["fallback_errors"])
