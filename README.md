@@ -28,7 +28,7 @@ Install the optional runtime with:
 pip install -e ".[retouchformer]"
 ```
 
-The first activation downloads `gen_best.pth` (690,249,970 bytes) into `%APPDATA%\\HumanPro\\models` and verifies SHA-256 `b377844b8109cbc936274e34e07db38624d8d84cbb7e6becfdbcea98f4c27805`. The checkpoint is not embedded in the source repository or ordinary application archive. PyTorch uses CUDA when available and otherwise falls back to CPU; CPU inference is substantially slower. The RetouchFormer checkbox activates the neural preview and full-resolution export. The strength slider controls the final blend amount.
+The portable build prepares the checkpoint alongside the other verified runtime assets; development installs or builds without bundled assets download `gen_best.pth` (690,249,970 bytes) into `%APPDATA%\\HumanPro\\models` on first activation and verify SHA-256 `b377844b8109cbc936274e34e07db38624d8d84cbb7e6becfdbcea98f4c27805`. The checkpoint is not embedded in the source repository or ordinary application archive. PyTorch uses CUDA when available and otherwise falls back to CPU; CPU inference is substantially slower. The RetouchFormer checkbox activates the neural preview and full-resolution export. The strength slider controls the final blend amount.
 
 The inference path uses the official AAAI 2024 model architecture with PyTorch-native upsampling/activation operations instead of compiling the upstream NVIDIA CUDA extensions. See `THIRD_PARTY_NOTICES.md` for authorship, permission and model provenance.
 
