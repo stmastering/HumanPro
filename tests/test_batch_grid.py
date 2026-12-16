@@ -4,11 +4,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QListView, QListWidgetItem
 
 from humanpro.batch_grid import (
     BatchGrid,
+    THUMBNAIL_ROLE,
     collect_image_paths,
     thumbnail_tile_size,
 )
@@ -57,8 +58,6 @@ def test_collect_image_paths_deduplicates_files_and_folder_contents(tmp_path):
 
 
 def test_filmstrip_paints_thumbnail_from_item_data(qt_app):
-    from PySide6.QtGui import QPainter
-    from humanpro.batch_grid import THUMBNAIL_ROLE
 
     queue = BatchGrid()
     queue.resize(700, 166)
