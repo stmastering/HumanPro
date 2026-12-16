@@ -2,7 +2,7 @@ name: Windows build
 
 on:
   push:
-    branches: [main, work/portrait-mask-filmstrip, feature/group-photo-face-detection, feature/retouchformer-integration]
+    branches: [main, work/portrait-mask-filmstrip, feature/group-photo-face-detection, feature/retouchformer-integration, feature/retouchformer-onnx-onefile]
   workflow_dispatch:
 
 concurrency:
