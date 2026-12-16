@@ -9,7 +9,6 @@ from PySide6.QtWidgets import QApplication, QListView, QListWidgetItem
 
 from humanpro.batch_grid import (
     BatchGrid,
-    ThumbnailTile,
     collect_image_paths,
     thumbnail_tile_size,
 )
@@ -57,14 +56,18 @@ def test_collect_image_paths_deduplicates_files_and_folder_contents(tmp_path):
 
 
 
-def test_filmstrip_thumbnail_item_is_inside_horizontal_viewport(qt_app):
+def test_filmstrip_paints_thumbnail_from_item_data(qt_app):
+    from PySide6.QtGui import QPainter
+    from humanpro.batch_grid import THUMBNAIL_ROLE
+
     queue = BatchGrid()
     queue.resize(700, 166)
-    tile = ThumbnailTile("portrait.jpg", 1200, 1800)
     item = QListWidgetItem()
+    item.setSizeHint(QSize(182, 140))
     queue.addItem(item)
-    queue.setItemWidget(item, tile)
-    item.setSizeHint(tile.sizeHint())
+    pixmap = QPixmap(80, 60)
+    pixmap.fill(Qt.GlobalColor.red)
+    item.setData(THUMBNAIL_ROLE, pixmap)
     queue.show()
     qt_app.processEvents()
 
@@ -73,8 +76,18 @@ def test_filmstrip_thumbnail_item_is_inside_horizontal_viewport(qt_app):
     assert queue.isWrapping() is False
     item_rect = queue.visualRect(queue.indexFromItem(item))
     assert queue.viewport().rect().intersects(item_rect)
-    assert item_rect.height() == 140
-    assert item_rect.width() == 182
+
+    rendered = QImage(queue.viewport().size(), QImage.Format.Format_ARGB32)
+    rendered.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(rendered)
+    queue.viewport().render(painter)
+    painter.end()
+    assert any(
+        rendered.pixelColor(x, y).red() > 180
+        and rendered.pixelColor(x, y).green() < 80
+        for y in range(rendered.height())
+        for x in range(rendered.width())
+    )
     queue.close()
 
 
