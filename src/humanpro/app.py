@@ -497,21 +497,31 @@ class HumanProWindow(QMainWindow):
             QMainWindow, QWidget { background: #252525; color: #e6e6e6; }
             QLabel { color: #d7d7d7; }
             QPushButton {
-                background: #3a3a3a; color: #eeeeee; border: 1px solid #505050;
-                border-radius: 4px; padding: 8px 13px; min-height: 18px;
+                background: #383838; color: #eeeeee; border: 1px solid #4a4a4a;
+                border-radius: 10px; padding: 9px 16px; min-height: 20px;
+                font-size: 13px; font-weight: 600;
             }
-            QPushButton:hover { background: #4a4a4a; }
+            QPushButton:hover {
+                background: #484848; border-color: #666666;
+            }
+            QPushButton:pressed {
+                background: #c96b25; border-color: #ed984e; padding-top: 10px;
+                padding-bottom: 8px;
+            }
             QPushButton:checked {
-                background: #d97732; color: #ffffff; border: 1px solid #f0a15e;
+                background: #e8792e; color: #ffffff; border: 1px solid #f39a58;
             }
-            QPushButton:disabled { color: #777777; background: #303030; }
+            QPushButton:checked:hover { background: #f0873e; }
+            QPushButton:disabled {
+                color: #777777; background: #303030; border-color: #393939;
+            }
             QListWidget {
                 background: #1d1d1d; color: #d9d9d9; border: 1px solid #414141;
-                border-radius: 4px; padding: 5px;
+                border-radius: 8px; padding: 5px;
             }
-            QSlider::groove:horizontal { height: 4px; background: #555555; }
+            QSlider::groove:horizontal { height: 4px; background: #555555; border-radius: 2px; }
             QSlider::handle:horizontal {
-                background: #c5c5c5; width: 13px; margin: -5px 0; border-radius: 6px;
+                background: #e8792e; width: 14px; margin: -5px 0; border-radius: 7px;
             }
         """)
 
@@ -560,7 +570,7 @@ class HumanProWindow(QMainWindow):
         self.strength.setRange(0, 100)
         self.strength.setValue(80)
         self.strength.valueChanged.connect(self._strength_changed)
-        self.ai_toggle = QPushButton("AI-ретушь")
+        self.ai_toggle = QPushButton("AI +")
         self.ai_toggle.setCheckable(True)
         self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
@@ -582,8 +592,16 @@ class HumanProWindow(QMainWindow):
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
-        for button in (self.open_button,):
-            top.addWidget(button)
+        top.setContentsMargins(2, 4, 2, 8)
+        top.setSpacing(10)
+        self.brand_label = QLabel(
+            '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Human </span>'
+            '<span style="color:#e8792e;font-size:23px;font-weight:800;">Pro</span>'
+        )
+        self.brand_label.setTextFormat(Qt.TextFormat.RichText)
+        self.brand_label.setObjectName("brandLabel")
+        top.addWidget(self.brand_label)
+        top.addWidget(self.open_button)
         top.addStretch(1)
         top.addWidget(self.ai_toggle)
         top.addWidget(QLabel("Степень ретуши"))
