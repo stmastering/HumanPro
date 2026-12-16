@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from humanpro.model_manager import ASSETS, _is_valid, asset_path, sha256_file
+from humanpro.model_manager import ASSETS, _expected_sha256, _is_valid, asset_path, sha256_file
 
 
 def test_asset_paths_are_per_user_and_have_pinned_hashes(tmp_path: Path) -> None:
@@ -72,3 +72,24 @@ def test_rejects_signature_outside_header_window(tmp_path: Path) -> None:
         "sha256": hashlib.sha256(data).hexdigest(),
     }
     assert not _is_valid(path, asset)
+
+
+
+def test_cached_retouchformer_checksum_is_available_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    digest = "a" * 64
+    asset = {
+        "filename": "retouchformer.onnx",
+        "sha256": "0" * 64,
+        "sha256_url": "https://example.invalid/retouchformer.onnx.sha256",
+    }
+    (tmp_path / "retouchformer.onnx.sha256").write_text(
+        f"{digest}  retouchformer.onnx\\n", encoding="ascii"
+    )
+
+    def fail_if_network_is_used(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("Cached checksum should avoid a network request")
+
+    monkeypatch.setattr("urllib.request.urlopen", fail_if_network_is_used)
+    assert _expected_sha256(asset, tmp_path) == digest
