@@ -956,7 +956,7 @@ class HumanProWindow(QMainWindow):
         self.worker = BatchWorker(
             self.batch_files.copy(), self.output_dir, dict(self.photo_strengths)
         )
-        self.export_progress.setRange(0, len(self.batch_files))
+        self.export_progress.setRange(0, 1000)
         self.export_progress.setValue(0)
         self.export_progress.setFormat("Экспорт всех фото • %v/%m")
         self.worker.progress.connect(self._batch_progress)
@@ -965,13 +965,25 @@ class HumanProWindow(QMainWindow):
         self.worker.start()
 
     def _batch_progress(self, done: int, total: int, filename: str) -> None:
-        self.export_progress.setRange(0, max(1, total))
-        self.export_progress.setValue(done)
+        self.export_progress.setRange(0, 1000)
+        self.export_progress.setValue(round(done / max(1, total) * 1000))
         self.export_progress.setFormat(f"Экспорт всех фото • {done}/{total} • %p%")
         self.status.setText(f"Пакетная обработка: {done}/{total} • {filename}")
 
     def _batch_photo_progress(self, filename: str, value: int, status: str) -> None:
         self.queue.set_photo_progress(filename, value, status)
+        if value >= 0 and self.batch_files:
+            current = next(
+                (index for index, path in enumerate(self.batch_files)
+                 if str(path) == filename),
+                -1,
+            )
+            if current >= 0:
+                fraction = (current + min(100, value) / 100.0) / len(self.batch_files)
+                self.export_progress.setValue(round(fraction * 1000))
+                self.export_progress.setFormat(
+                    f"Экспорт всех фото • {current + 1}/{len(self.batch_files)} • {status}"
+                )
 
     def _batch_finished(self, succeeded: int, failed: int, state: str) -> None:
         if state == "completed":
