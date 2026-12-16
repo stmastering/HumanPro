@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -113,3 +114,9 @@ class RetouchFormerEngine:
                 result[dst_y0:dst_y1, dst_x0:dst_x1] = original * (1.0-alpha) + generated * alpha
 
         return np.clip(result, 0, 255).astype(np.uint8)
+
+
+@lru_cache(maxsize=1)
+def get_retouchformer_engine() -> RetouchFormerEngine:
+    """Load the large neural network once per process and reuse it for preview/export."""
+    return RetouchFormerEngine()
