@@ -927,7 +927,11 @@ class HumanProWindow(QMainWindow):
             return
         if self.preview_mask is None or self.preview_smooth is None:
             return
-        base = self.preview_ai if self.ai_toggle.isChecked() and self.preview_ai is not None else self.preview_smooth
+        base = (
+            self.preview_ai
+            if self.ai_toggle.isChecked() and self.preview_ai is not None
+            else self.preview_smooth
+        )
         self.preview_result = blend_masked_preview(
             self.preview_original, base, self.preview_mask,
             self.strength.value(),
