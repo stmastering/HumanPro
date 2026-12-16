@@ -40,7 +40,7 @@ from humanpro.portrait_ai import (
     LiteRTPersonSegmenter,
     build_portrait_mask,
 )
-from humanpro.retouchformer import get_retouchformer_engine
+from humanpro.abpn import get_abpn_engine
 
 PREVIEW_MAX_EDGE = 1536  # keep interactive preview memory bounded; exports remain full resolution
 
@@ -305,7 +305,7 @@ class BatchWorker(QThread):
         masker = None
         try:
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
-            engine = get_retouchformer_engine()
+            engine = get_abpn_engine()
         except (RuntimeError, OSError, ValueError, cv2.error):
             if masker is not None:
                 masker.close()
@@ -360,7 +360,7 @@ class BatchWorker(QThread):
         self.finished_ok.emit(succeeded, failed, state)
 
 
-class RetouchFormerPreviewWorker(QThread):
+class ABPNPreviewWorker(QThread):
     progress = Signal(int, int, int)
     completed = Signal(int, object)
     failed = Signal(int, str)
@@ -475,7 +475,7 @@ class HumanProWindow(QMainWindow):
         self.preview_person_mask: np.ndarray | None = None
         self.preview_smooth: np.ndarray | None = None
         self.preview_ai: np.ndarray | None = None
-        self.ai_worker: RetouchFormerPreviewWorker | None = None
+        self.ai_worker: ABPNPreviewWorker | None = None
         self.pending_ai_generation: int | None = None
         self.preview_cache: dict[str, tuple[np.ndarray, np.ndarray | None, np.ndarray | None, list]] = {}
         self.preview_cache_limit = 1
@@ -903,7 +903,7 @@ class HumanProWindow(QMainWindow):
         self.status.setText(
             f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
         )
-        # Never overlap face parsing with RetouchFormer inference. The old AI
+        # Never overlap face parsing with ABPN inference. The old AI
         # worker owns large image/mask arrays until it exits; queue only the
         # newest selected photo and start its analysis after QThread.finished.
         if self.ai_worker is not None and self.ai_worker.isRunning():
@@ -1178,9 +1178,9 @@ class HumanProWindow(QMainWindow):
             if provider
         })
         provider_label = " + ".join(providers) if providers else "не определён"
-        self.status.setText(f"AI • обработка завершена • ONNX: {provider_label}")
+        self.status.setText("AI • ABPN LiteRT • обработка завершена")
         self.status.setToolTip(
-            "Доступные провайдеры: "
+            "ONNX-провайдеры (для BiSeNet): "
             + ", ".join(diagnostics["available_providers"])
             + "\\nПамять процесса (МБ): "
             + str(diagnostics["process_memory_mb"] or "недоступно")
