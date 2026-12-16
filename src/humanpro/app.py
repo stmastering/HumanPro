@@ -1171,13 +1171,6 @@ class HumanProWindow(QMainWindow):
         self.preview.update()
         self.render()
         diagnostics = runtime_diagnostics()
-        providers = sorted({
-            provider
-            for session in diagnostics["sessions"]
-            for provider in str(session["actual"]).split(", ")
-            if provider
-        })
-        provider_label = " + ".join(providers) if providers else "не определён"
         self.status.setText("AI • ABPN LiteRT • обработка завершена")
         self.status.setToolTip(
             "ONNX-провайдеры (для BiSeNet): "
