@@ -312,6 +312,20 @@ class FaceMasker:
                 break
         return unique
 
+    def face_boxes(self, bgr: np.ndarray) -> list[tuple[float, float, float, float]]:
+        """Return deduplicated face boxes in source-image pixel coordinates."""
+        height, width = bgr.shape[:2]
+        boxes = []
+        for landmarks in self._detect_face_landmarks(bgr):
+            left, top, right, bottom = self._landmark_box(landmarks)
+            boxes.append((
+                max(0.0, left * width),
+                max(0.0, top * height),
+                min(float(width), right * width),
+                min(float(height), bottom * height),
+            ))
+        return boxes
+
     def mask(self, bgr: np.ndarray) -> np.ndarray:
         height, width = bgr.shape[:2]
         faces = self._detect_face_landmarks(bgr)
