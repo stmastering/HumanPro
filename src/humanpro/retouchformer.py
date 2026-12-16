@@ -6,7 +6,8 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
-from humanpro.model_manager import download_asset\nfrom humanpro.onnx_runtime import create_session
+from humanpro.model_manager import download_asset
+from humanpro.onnx_runtime import create_session
 
 INPUT_SIZE = 512
 
