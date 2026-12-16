@@ -958,6 +958,9 @@ class HumanProWindow(QMainWindow):
 
     def _toggle_ai(self, enabled: bool) -> None:
         if not enabled:
+            self.ai_toggle.blockSignals(True)
+            self.ai_toggle.setChecked(True)
+            self.ai_toggle.blockSignals(False)
             self.render()
             return
         if self.preview_original is None or self.preview_mask is None:
