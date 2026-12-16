@@ -108,7 +108,9 @@ class BiSeNetFaceParser:
             cv2.COLOR_BGR2RGB,
         ).astype(np.float32) / 255.0
         tensor = ((rgb - self.mean) / self.std).transpose(2, 0, 1)[None, ...]
-        output = run_inference(\n            self.session, [self.output_name], {self.input_name: tensor}\n        )[0]
+        output = run_inference(
+            self.session, [self.output_name], {self.input_name: tensor}
+        )[0]
         logits = np.asarray(output)
         if logits.ndim != 4 or logits.shape[0] != 1 or logits.shape[1] != 19:
             raise RuntimeError(f"Неожиданная форма выхода BiSeNet: {logits.shape}")
