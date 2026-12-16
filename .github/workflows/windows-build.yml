@@ -2,7 +2,7 @@ name: Windows build
 
 on:
   push:
-    branches: [main, work/portrait-mask-filmstrip]
+    branches: [main, work/portrait-mask-filmstrip, feature/group-photo-face-detection]
   workflow_dispatch:
 
 concurrency:
