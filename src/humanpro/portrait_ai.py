@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 
+from humanpro.onnx_runtime import create_session
+
 
 class LiteRTPersonSegmenter:
     """Local person mask for optional body reshaping."""
@@ -90,13 +92,7 @@ class BiSeNetFaceParser:
         if session is None:
             if not model_path.is_file():
                 raise RuntimeError(f"Не найдена модель сегментации кожи: {model_path}")
-            options = ort.SessionOptions()
-            options.intra_op_num_threads = 4
-            options.inter_op_num_threads = 1
-            options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            session = ort.InferenceSession(
-                str(model_path), sess_options=options, providers=["CPUExecutionProvider"]
-            )
+            session = create_session(ort, model_path, prefer_gpu=True)
         self.session = session
         self.input_name = self.session.get_inputs()[0].name
         self.output_name = self.session.get_outputs()[0].name

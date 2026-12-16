@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QSlider,
     QVBoxLayout,
@@ -329,7 +330,7 @@ class BatchWorker(QThread):
                     if not boxes:
                         raise RuntimeError("Лица не обнаружены")
                     self.photo_progress.emit(str(source_path), 35, f"Найдено лиц: {len(boxes)}")
-                    strength = self.strengths.get(str(source_path.resolve()), 75)
+                    strength = self.strengths.get(str(source_path.resolve()), 80)
                     result = engine.retouch(
                         image, mask, boxes, strength=strength / 100.0,
                         progress=lambda done, count, source_path=source_path: self.photo_progress.emit(
@@ -392,6 +393,7 @@ class RetouchFormerPreviewWorker(QThread):
 
 
 class ExportWorker(QThread):
+    progress = Signal(int, str)
     finished_ok = Signal(str)
     failed = Signal(str)
 
@@ -414,28 +416,33 @@ class ExportWorker(QThread):
         masker = None
         segmenter = None
         try:
+            self.progress.emit(5, "Поиск лиц")
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
             face_mask, boxes = masker.mask_and_boxes(self.image)
             if not boxes:
                 raise RuntimeError("Лица не обнаружены")
+            self.progress.emit(30, "Анализ кожи")
             result = get_retouchformer_engine().retouch(
-                self.image, face_mask, boxes, strength=self.strength / 100.0
+                self.image, face_mask, boxes, strength=self.strength / 100.0,
+                progress=lambda done, count: self.progress.emit(
+                    40 + round(45 * done / count), f"Ретушь лица {done}/{count}"
+                ),
             )
             if self.body_operations:
-                segmenter = LiteRTPersonSegmenter(
-                    download_asset("selfie_segmentation")
-                )
+                segmenter = LiteRTPersonSegmenter(download_asset("selfie_segmentation"))
                 person_mask = prepare_person_mask(self.image, segmenter)
                 result = apply_body_warp(
                     result, person_mask, self.body_operations,
                     lock_background=self.lock_background,
                 )
+            self.progress.emit(92, "Сохранение файла")
             extension = self.destination.suffix.lower() or ".jpg"
             params = [cv2.IMWRITE_JPEG_QUALITY, 95] if extension in (".jpg", ".jpeg") else []
             success, encoded_output = cv2.imencode(extension, result, params)
             if not success:
                 raise OSError("Не удалось закодировать файл")
             encoded_output.tofile(str(self.destination))
+            self.progress.emit(100, "Экспорт завершён")
             self.finished_ok.emit(f"Экспортировано: {self.destination.name}")
         except (OSError, ValueError, RuntimeError, cv2.error) as exc:
             self.failed.emit(str(exc))
@@ -542,7 +549,7 @@ class HumanProWindow(QMainWindow):
         self.photo_strengths: dict[str, int] = {}
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
-        self.strength.setValue(75)
+        self.strength.setValue(80)
         self.strength.valueChanged.connect(self._strength_changed)
         self.ai_toggle = QPushButton("AI-ретушь")
         self.ai_toggle.setCheckable(True)
@@ -558,10 +565,10 @@ class HumanProWindow(QMainWindow):
         self.compare_button.setCheckable(True)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
-        self.export_button = QPushButton("Экспорт фото")
+        self.export_button = QPushButton("Экспорт одного фото")
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
-        self.run_button = QPushButton("Запустить пакет")
+        self.run_button = QPushButton("Экспорт всех фото")
         self.run_button.clicked.connect(self.run_batch)
         self.run_button.setEnabled(False)
 
@@ -596,6 +603,13 @@ class HumanProWindow(QMainWindow):
         queue_header.addStretch(1)
         layout.addLayout(queue_header)
         layout.addWidget(self.queue)
+        self.export_progress = QProgressBar()
+        self.export_progress.setRange(0, 100)
+        self.export_progress.setValue(0)
+        self.export_progress.setTextVisible(True)
+        self.export_progress.setFormat("Готово")
+        self.export_progress.setMaximumHeight(18)
+        layout.addWidget(self.export_progress)
         layout.addWidget(self.status)
         root = QWidget()
         root.setLayout(layout)
@@ -942,18 +956,39 @@ class HumanProWindow(QMainWindow):
         self.worker = BatchWorker(
             self.batch_files.copy(), self.output_dir, dict(self.photo_strengths)
         )
+        self.export_progress.setRange(0, 1000)
+        self.export_progress.setValue(0)
+        self.export_progress.setFormat("Экспорт всех фото • %v/%m")
         self.worker.progress.connect(self._batch_progress)
         self.worker.photo_progress.connect(self._batch_photo_progress)
         self.worker.finished_ok.connect(self._batch_finished)
         self.worker.start()
 
     def _batch_progress(self, done: int, total: int, filename: str) -> None:
+        self.export_progress.setRange(0, 1000)
+        self.export_progress.setValue(round(done / max(1, total) * 1000))
+        self.export_progress.setFormat(f"Экспорт всех фото • {done}/{total} • %p%")
         self.status.setText(f"Пакетная обработка: {done}/{total} • {filename}")
 
     def _batch_photo_progress(self, filename: str, value: int, status: str) -> None:
         self.queue.set_photo_progress(filename, value, status)
+        if value >= 0 and self.batch_files:
+            current = next(
+                (index for index, path in enumerate(self.batch_files)
+                 if str(path) == filename),
+                -1,
+            )
+            if current >= 0:
+                fraction = (current + min(100, value) / 100.0) / len(self.batch_files)
+                self.export_progress.setValue(round(fraction * 1000))
+                self.export_progress.setFormat(
+                    f"Экспорт всех фото • {current + 1}/{len(self.batch_files)} • {status}"
+                )
 
     def _batch_finished(self, succeeded: int, failed: int, state: str) -> None:
+        if state == "completed":
+            self.export_progress.setValue(self.export_progress.maximum())
+        self.export_progress.setFormat(f"Экспорт {state} • успешно {succeeded}, ошибок {failed}")
         self.status.setText(
             f"Пакет {state}: успешно {succeeded}, ошибок {failed} • {self.output_dir}"
         )
@@ -1146,9 +1181,16 @@ class HumanProWindow(QMainWindow):
             [dict(operation) for operation in self.body_operations],
             self.lock_background.isChecked(),
         )
+        self.export_progress.setValue(0)
+        self.export_progress.setFormat("%p% • подготовка")
+        self.export_worker.progress.connect(self._single_export_progress)
         self.export_worker.finished_ok.connect(self._export_succeeded)
         self.export_worker.failed.connect(self._export_failed)
         self.export_worker.start()
+
+    def _single_export_progress(self, value: int, message: str) -> None:
+        self.export_progress.setValue(value)
+        self.export_progress.setFormat(f"%p% • {message}")
 
     def _finish_export_ui(self) -> None:
         self.open_button.setEnabled(True)
@@ -1171,6 +1213,7 @@ class HumanProWindow(QMainWindow):
 
     def _export_failed(self, message: str) -> None:
         self._finish_export_ui()
+        self.export_progress.setFormat("Ошибка экспорта")
         self.status.setText(f"Ошибка экспорта: {message}")
         QMessageBox.warning(self, "HumanPro", message)
 

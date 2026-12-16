@@ -29,6 +29,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch==2.6.0+cpu torchvision==0.21.0+cpu --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[build,export]"
+          if ($env:RUNNER_OS -eq "Windows") { pip uninstall -y onnxruntime; pip install onnxruntime-directml==1.22.0 }
+          pip check
       - name: Dependency consistency
         run: pip check
       - name: Lint
