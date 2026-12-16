@@ -24,6 +24,47 @@ def run_inference(session: object, output_names: list[str], inputs: dict[str, ob
     return result
 
 
+def _process_memory_mb() -> float | None:
+    """Return current process working set (Windows) or peak RSS (POSIX)."""
+    try:
+        import os
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+
+            class ProcessMemoryCounters(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            counters = ProcessMemoryCounters()
+            counters.cb = ctypes.sizeof(counters)
+            psapi = ctypes.WinDLL("Psapi.dll")
+            kernel32 = ctypes.WinDLL("Kernel32.dll")
+            ok = psapi.GetProcessMemoryInfo(
+                kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb
+            )
+            if ok:
+                return round(counters.WorkingSetSize / (1024 * 1024), 1)
+        else:
+            import resource
+
+            peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            return round(peak / (1024 if peak > 10**7 else 1), 1)
+    except (ImportError, AttributeError, OSError, TypeError, ValueError):
+        return None
+    return None
+
+
 def runtime_diagnostics() -> dict[str, object]:
     """Return provider availability, selected providers, and fallback errors."""
     try:
@@ -36,6 +77,7 @@ def runtime_diagnostics() -> dict[str, object]:
             "available_providers": available,
             "sessions": [dict(item) for item in _SESSION_DIAGNOSTICS],
             "fallback_errors": list(_FALLBACK_ERRORS),
+            "process_memory_mb": _process_memory_mb(),
             "inference_count": len(_INFERENCE_METRICS),
             "recent_inference_seconds": [
                 round(float(item["seconds"]), 4) for item in _INFERENCE_METRICS[-10:]
