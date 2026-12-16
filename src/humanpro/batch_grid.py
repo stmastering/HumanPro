@@ -54,7 +54,7 @@ def collect_image_paths(paths: list[Path]) -> list[Path]:
 
 def thumbnail_tile_size(width: int, height: int) -> QSize:
     """Fixed filmstrip card size; the image itself keeps its original aspect ratio."""
-    return QSize(174, 132)
+    return QSize(166, 124)
 
 
 class ThumbnailTile(QWidget):
