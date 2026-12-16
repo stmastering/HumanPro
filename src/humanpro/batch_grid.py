@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PySide6.QtCore import QSize, Qt, QThread, Signal
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QImage, QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QLabel,
@@ -57,7 +57,7 @@ def collect_image_paths(paths: list[Path]) -> list[Path]:
 
 def thumbnail_tile_size(width: int, height: int) -> QSize:
     """Fixed filmstrip card size; the image itself keeps its original aspect ratio."""
-    return QSize(166, 124)
+    return QSize(174, 132)
 
 
 class ThumbnailTile(QWidget):
@@ -117,25 +117,20 @@ class ThumbnailWorker(QThread):
     def run(self) -> None:
         for path in self.paths:
             try:
-                encoded = np.fromfile(str(path), dtype=np.uint8)
-                image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
-                if image is None:
+                reader = QImageReader(str(path))
+                reader.setAutoTransform(True)
+                source = reader.read()
+                if source.isNull():
                     continue
-                height, width = image.shape[:2]
-                scale = min(1.0, 360.0 / max(width, height))
-                if scale < 1.0:
-                    image = cv2.resize(
-                        image,
-                        (max(1, round(width * scale)), max(1, round(height * scale))),
-                        interpolation=cv2.INTER_AREA,
-                    )
-                rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-                h, w = rgb.shape[:2]
-                qimage = QImage(
-                    rgb.data, w, h, int(rgb.strides[0]), QImage.Format.Format_RGB888
-                ).copy()
-                self.thumbnail_ready.emit(str(path), qimage, width, height)
-            except (OSError, ValueError, cv2.error):
+                width, height = source.width(), source.height()
+                thumbnail = source.scaled(
+                    360,
+                    360,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                self.thumbnail_ready.emit(str(path), thumbnail, width, height)
+            except (OSError, RuntimeError, ValueError):
                 continue
 
 
@@ -144,15 +139,14 @@ class BatchGrid(QListWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        # Use a horizontal list with per-item size hints so thumbnails remain
-        # visible and selectable without IconMode's implicit grid constraints.
-        self.setViewMode(QListView.ViewMode.ListMode)
+        # Fixed icon cells keep thumbnail cards aligned in a horizontal filmstrip.
+        self.setViewMode(QListView.ViewMode.IconMode)
         self.setFlow(QListView.Flow.LeftToRight)
         self.setWrapping(False)
         self.setResizeMode(QListView.ResizeMode.Fixed)
-        self.setMovement(QListView.Movement.Snap)
-        self.setUniformItemSizes(False)
-        self.setGridSize(QSize())
+        self.setMovement(QListView.Movement.Static)
+        self.setUniformItemSizes(True)
+        self.setGridSize(QSize(182, 140))
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
@@ -164,7 +158,8 @@ class BatchGrid(QListWidget):
         self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.setWordWrap(True)
+        self.setWordWrap(False)
+        self.setIconSize(QSize(1, 1))
         self.setStyleSheet(
             "QListWidget{background:#17191d;border:1px solid #353a42;"
             "border-radius:8px;padding:6px;}"
