@@ -12,9 +12,10 @@ _MODEL_LOCK = Lock()
 
 ASSETS = {
     "retouchformer": {
-        "filename": "gen_best.pth",
-        "url": "https://huggingface.co/Davidscut/RetouchFormer/resolve/main/gen_best.pth",
-        "sha256": "b377844b8109cbc936274e34e07db38624d8d84cbb7e6becfdbcea98f4c27805",
+        "filename": "retouchformer.onnx",
+        "url": "https://github.com/stmastering/HumanPro/releases/download/retouchformer-onnx-v1/retouchformer.onnx",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "sha256_url": "https://github.com/stmastering/HumanPro/releases/download/retouchformer-onnx-v1/retouchformer.onnx.sha256",
         "max_bytes": 800 * 1024 * 1024,
         "signature": b"",
     },
@@ -65,6 +66,37 @@ def asset_path(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
     return bundled if bundled is not None else model_dir / str(asset["filename"])
 
 
+def _expected_sha256(asset: dict[str, object], cache_dir: Path | None = None) -> str:
+    expected = str(asset["sha256"])
+    if expected.strip("0"):
+        return expected.lower()
+
+    cache_file = (
+        cache_dir / f'{asset["filename"]}.sha256' if cache_dir is not None else None
+    )
+    if cache_file is not None and cache_file.is_file():
+        cached = cache_file.read_text(encoding="ascii").strip().split()
+        if cached and len(cached[0]) == 64 and all(
+            char in "0123456789abcdefABCDEF" for char in cached[0]
+        ):
+            return cached[0].lower()
+
+    checksum_url = asset.get("sha256_url")
+    if not checksum_url:
+        raise ValueError("No trusted checksum available for model asset")
+    request = urllib.request.Request(str(checksum_url), headers={"User-Agent": "HumanPro/0.3"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        parts = response.read(4096).decode("ascii", errors="strict").strip().split()
+    if not parts or len(parts[0]) != 64 or any(
+        char not in "0123456789abcdefABCDEF" for char in parts[0]
+    ):
+        raise ValueError("Invalid RetouchFormer ONNX checksum manifest")
+    digest = parts[0].lower()
+    if cache_file is not None:
+        cache_file.write_text(f"{digest}  {asset['filename']}\\n", encoding="ascii")
+    return digest
+
+
 def _is_valid(path: Path, asset: dict[str, object]) -> bool:
     if not path.is_file() or path.stat().st_size > int(asset["max_bytes"]):
         return False
@@ -74,7 +106,11 @@ def _is_valid(path: Path, asset: dict[str, object]) -> bool:
     # ONNX is verified by its pinned digest; TFLite/.task additionally carry
     # a format marker near the beginning of the file.
     signature_ok = not expected_signature or 0 <= signature.find(expected_signature) <= 8
-    return signature_ok and sha256_file(path) == asset["sha256"]
+    try:
+        expected = _expected_sha256(asset, path.parent)
+    except (OSError, UnicodeError, ValueError, IndexError):
+        return False
+    return signature_ok and sha256_file(path) == expected
 
 
 def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
@@ -110,7 +146,8 @@ def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
                     raise ValueError(f"Model asset exceeds size limit: {asset_id}")
                 digest.update(chunk)
                 output.write(chunk)
-        if digest.hexdigest() != asset["sha256"]:
+        expected = _expected_sha256(asset, model_dir)
+        if digest.hexdigest() != expected:
             raise ValueError(f"SHA-256 mismatch for model asset: {asset_id}")
         with temporary.open("rb") as stream:
             if stream.read(12).find(bytes(asset["signature"])) not in range(9):
