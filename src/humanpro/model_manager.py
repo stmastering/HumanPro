@@ -128,6 +128,6 @@ def ensure_required_models(model_dir: Path = MODEL_DIR) -> dict[str, Path]:
         return {
             asset_id: download_asset(asset_id, model_dir)
             for asset_id in (
-                "face_landmarker", "selfie_segmentation", "face_parsing", "retouchformer"
+                "face_landmarker", "selfie_segmentation", "face_parsing"
             )
         }
