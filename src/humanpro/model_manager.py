@@ -66,19 +66,35 @@ def asset_path(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
     return bundled if bundled is not None else model_dir / str(asset["filename"])
 
 
-def _expected_sha256(asset: dict[str, object]) -> str:
+def _expected_sha256(asset: dict[str, object], cache_dir: Path | None = None) -> str:
     expected = str(asset["sha256"])
     if expected.strip("0"):
-        return expected
+        return expected.lower()
+
+    cache_file = (
+        cache_dir / f'{asset["filename"]}.sha256' if cache_dir is not None else None
+    )
+    if cache_file is not None and cache_file.is_file():
+        cached = cache_file.read_text(encoding="ascii").strip().split()
+        if cached and len(cached[0]) == 64 and all(
+            char in "0123456789abcdefABCDEF" for char in cached[0]
+        ):
+            return cached[0].lower()
+
     checksum_url = asset.get("sha256_url")
     if not checksum_url:
-        return expected
+        raise ValueError("No trusted checksum available for model asset")
     request = urllib.request.Request(str(checksum_url), headers={"User-Agent": "HumanPro/0.3"})
     with urllib.request.urlopen(request, timeout=30) as response:
-        line = response.read(4096).decode("ascii", errors="strict").strip().split()[0]
-    if len(line) != 64 or any(char not in "0123456789abcdefABCDEF" for char in line):
+        parts = response.read(4096).decode("ascii", errors="strict").strip().split()
+    if not parts or len(parts[0]) != 64 or any(
+        char not in "0123456789abcdefABCDEF" for char in parts[0]
+    ):
         raise ValueError("Invalid RetouchFormer ONNX checksum manifest")
-    return line.lower()
+    digest = parts[0].lower()
+    if cache_file is not None:
+        cache_file.write_text(f"{digest}  {asset['filename']}\\n", encoding="ascii")
+    return digest
 
 
 def _is_valid(path: Path, asset: dict[str, object]) -> bool:
@@ -91,7 +107,7 @@ def _is_valid(path: Path, asset: dict[str, object]) -> bool:
     # a format marker near the beginning of the file.
     signature_ok = not expected_signature or 0 <= signature.find(expected_signature) <= 8
     try:
-        expected = _expected_sha256(asset)
+        expected = _expected_sha256(asset, path.parent)
     except (OSError, UnicodeError, ValueError, IndexError):
         return False
     return signature_ok and sha256_file(path) == expected
