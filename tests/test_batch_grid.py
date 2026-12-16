@@ -3,7 +3,8 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QApplication, QListView, QListWidgetItem
 
 from humanpro.batch_grid import (
@@ -70,6 +71,35 @@ def test_filmstrip_thumbnail_item_is_inside_horizontal_viewport(qt_app):
     assert queue.viewMode() == QListView.ViewMode.ListMode
     assert queue.flow() == QListView.Flow.LeftToRight
     assert queue.isWrapping() is False
-    assert queue.viewport().rect().intersects(queue.visualRect(item))
-    assert queue.visualRect(item).height() >= tile.height()
+    item_rect = queue.visualRect(queue.indexFromItem(item))
+    assert queue.viewport().rect().intersects(item_rect)
+    assert item_rect.height() >= tile.height()
     queue.close()
+
+
+def test_thumbnail_worker_reads_and_emits_real_image(qt_app, tmp_path):
+    from humanpro.batch_grid import ThumbnailWorker
+
+    image_path = tmp_path / "миниатюра.jpg"
+    image = QImage(320, 240, QImage.Format.Format_RGB32)
+    image.fill(Qt.GlobalColor.red)
+    assert image.save(str(image_path), "JPEG")
+
+    worker = ThumbnailWorker([image_path])
+    received = []
+    worker.thumbnail_ready.connect(
+        lambda path, thumbnail, width, height: received.append(
+            (path, thumbnail, width, height)
+        )
+    )
+    worker.start()
+    assert worker.wait(5000)
+    qt_app.processEvents()
+
+    assert len(received) == 1
+    path, thumbnail, width, height = received[0]
+    assert path == str(image_path)
+    assert isinstance(thumbnail, QImage)
+    assert not thumbnail.isNull()
+    assert (width, height) == (320, 240)
+    assert not QPixmap.fromImage(thumbnail).isNull()
