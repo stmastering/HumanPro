@@ -38,12 +38,12 @@ from humanpro.image_ops import (
     soften_image,
 )
 from humanpro.model_manager import download_asset
-from humanpro.retouchformer import get_retouchformer_engine
 from humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
     build_portrait_mask,
 )
+from humanpro.retouchformer import get_retouchformer_engine
 
 PREVIEW_MAX_EDGE = 1024
 
@@ -370,7 +370,7 @@ class RetouchFormerPreviewWorker(QThread):
             engine = get_retouchformer_engine()
             result = engine.retouch(self.image, self.mask, boxes, strength=1.0)
             self.completed.emit(self.generation, result)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - report model/runtime failures to the UI
             self.failed.emit(self.generation, f"{type(exc).__name__}: {exc}")
         finally:
             if masker is not None:
