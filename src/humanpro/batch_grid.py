@@ -3,9 +3,6 @@ from __future__ import annotations
 # ruff: noqa: I001
 
 from pathlib import Path
-
-import cv2
-import numpy as np
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QImage, QImageReader, QPixmap
 from PySide6.QtWidgets import (
