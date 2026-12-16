@@ -15,6 +15,7 @@ ASSETS = {
         "filename": "retouchformer.onnx",
         "url": "https://github.com/stmastering/HumanPro/releases/download/retouchformer-onnx-v1/retouchformer.onnx",
         "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "sha256_url": "https://github.com/stmastering/HumanPro/releases/download/retouchformer-onnx-v1/retouchformer.onnx.sha256",
         "max_bytes": 800 * 1024 * 1024,
         "signature": b"",
     },
@@ -65,6 +66,21 @@ def asset_path(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
     return bundled if bundled is not None else model_dir / str(asset["filename"])
 
 
+def _expected_sha256(asset: dict[str, object]) -> str:
+    expected = str(asset["sha256"])
+    if expected.strip("0"):
+        return expected
+    checksum_url = asset.get("sha256_url")
+    if not checksum_url:
+        return expected
+    request = urllib.request.Request(str(checksum_url), headers={"User-Agent": "HumanPro/0.3"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        line = response.read(4096).decode("ascii", errors="strict").strip().split()[0]
+    if len(line) != 64 or any(char not in "0123456789abcdefABCDEF" for char in line):
+        raise ValueError("Invalid RetouchFormer ONNX checksum manifest")
+    return line.lower()
+
+
 def _is_valid(path: Path, asset: dict[str, object]) -> bool:
     if not path.is_file() or path.stat().st_size > int(asset["max_bytes"]):
         return False
@@ -74,7 +90,11 @@ def _is_valid(path: Path, asset: dict[str, object]) -> bool:
     # ONNX is verified by its pinned digest; TFLite/.task additionally carry
     # a format marker near the beginning of the file.
     signature_ok = not expected_signature or 0 <= signature.find(expected_signature) <= 8
-    return signature_ok and sha256_file(path) == asset["sha256"]
+    try:
+        expected = _expected_sha256(asset)
+    except Exception:
+        return False
+    return signature_ok and sha256_file(path) == expected
 
 
 def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
@@ -110,7 +130,8 @@ def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
                     raise ValueError(f"Model asset exceeds size limit: {asset_id}")
                 digest.update(chunk)
                 output.write(chunk)
-        if digest.hexdigest() != asset["sha256"]:
+        expected = _expected_sha256(asset)
+        if digest.hexdigest() != expected:
             raise ValueError(f"SHA-256 mismatch for model asset: {asset_id}")
         with temporary.open("rb") as stream:
             if stream.read(12).find(bytes(asset["signature"])) not in range(9):
