@@ -1375,9 +1375,38 @@ def _face_runtime_self_test() -> int:
             masker.close()
 
 
+def _abpn_runtime_self_test() -> int:
+    """Load both pinned ABPN graphs and run a real synthetic inference pass."""
+    report = Path(
+        os.environ.get(
+            "HUMANPRO_ABPN_SELF_TEST_REPORT",
+            str(Path.cwd() / "humanpro-abpn-runtime-selftest.txt"),
+        )
+    )
+    try:
+        engine = get_abpn_engine()
+        probe = np.full((160, 160, 3), 112, dtype=np.uint8)
+        mask = np.full((160, 160), 255, dtype=np.uint8)
+        output = engine.retouch(probe, mask, [(20, 15, 140, 145)], strength=0.6)
+        if output.shape != probe.shape or output.dtype != np.uint8:
+            raise RuntimeError(f"Unexpected ABPN output: {output.shape}/{output.dtype}")
+        if not np.isfinite(output).all():
+            raise RuntimeError("ABPN output contains NaN/Inf")
+        report.write_text(
+            f"OK\\nshape={output.shape}\\nmodels=ABPN smoothing + blemish detector",
+            encoding="utf-8",
+        )
+        return 0
+    except (RuntimeError, OSError, ValueError, ImportError, cv2.error) as exc:
+        report.write_text(f"FAILED\\n{type(exc).__name__}: {exc}", encoding="utf-8")
+        return 22
+
+
 def main() -> int:
     if "--self-test-face-runtime" in sys.argv[1:]:
         return _face_runtime_self_test()
+    if "--self-test-abpn-runtime" in sys.argv[1:]:
+        return _abpn_runtime_self_test()
 
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
