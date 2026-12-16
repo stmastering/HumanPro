@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import lru_cache
 
 import cv2
@@ -57,9 +58,14 @@ class RetouchFormerEngine:
         y0 = round(cy - side / 2)
         return x0, y0, x0 + side, y0 + side
 
-    def retouch(self, bgr: np.ndarray, face_mask: np.ndarray,
-                face_boxes: list[tuple[float, float, float, float]],
-                strength: float = 1.0) -> np.ndarray:
+    def retouch(
+        self,
+        bgr: np.ndarray,
+        face_mask: np.ndarray,
+        face_boxes: list[tuple[float, float, float, float]],
+        strength: float = 1.0,
+        progress: Callable[[int, int], None] | None = None,
+    ) -> np.ndarray:
         if bgr.ndim != 3 or bgr.shape[2] != 3:
             raise ValueError("RetouchFormer ожидает BGR изображение")
         if face_mask.shape != bgr.shape[:2]:
@@ -70,7 +76,7 @@ class RetouchFormerEngine:
 
         result = bgr.astype(np.float32).copy()
         height, width = bgr.shape[:2]
-        for box in face_boxes:
+        for face_index, box in enumerate(face_boxes, start=1):
             x0, y0, x1, y1 = self._square_box(box, width, height)
             pad_l, pad_t = max(0, -x0), max(0, -y0)
             pad_r, pad_b = max(0, x1 - width), max(0, y1 - height)
@@ -106,6 +112,8 @@ class RetouchFormerEngine:
             original = result[dst_y0:dst_y1, dst_x0:dst_x1]
             generated = predicted[src_y0:src_y1, src_x0:src_x1].astype(np.float32)
             result[dst_y0:dst_y1, dst_x0:dst_x1] = original * (1.0 - alpha) + generated * alpha
+            if progress is not None:
+                progress(face_index, len(face_boxes))
 
         return np.clip(result, 0, 255).astype(np.uint8)
 
