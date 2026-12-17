@@ -2,7 +2,7 @@ name: Windows build
 
 on:
   push:
-    branches: [main, work/portrait-mask-filmstrip, feature/group-photo-face-detection]
+    branches: [main, work/portrait-mask-filmstrip, feature/group-photo-face-detection, feature/retouchformer-integration]
   workflow_dispatch:
 
 concurrency:
@@ -21,6 +21,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
+          pip install torch==2.6.0+cpu torchvision==0.21.0+cpu --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[build]"
       - name: Dependency consistency
         run: pip check
@@ -33,7 +34,8 @@ jobs:
           $models = @(
             @{ url = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"; file = "face_landmarker.task"; sha = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff" },
             @{ url = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite"; file = "selfie_segmenter.tflite"; sha = "191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b" },
-            @{ url = "https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.onnx"; file = "resnet18_v2.onnx"; sha = "e2be78c67f667d59d2ab4a21071b00954824c4c3b329dd92593afd319dd70a16" }
+            @{ url = "https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.onnx"; file = "resnet18_v2.onnx"; sha = "e2be78c67f667d59d2ab4a21071b00954824c4c3b329dd92593afd319dd70a16" },
+            @{ url = "https://huggingface.co/Davidscut/RetouchFormer/resolve/main/gen_best.pth"; file = "gen_best.pth"; sha = "b377844b8109cbc936274e34e07db38624d8d84cbb7e6becfdbcea98f4c27805" }
           )
           foreach ($model in $models) {
             $target = Join-Path "build_models" $model.file
@@ -41,6 +43,9 @@ jobs:
             $actual = (Get-FileHash $target -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -ne $model.sha) { throw "SHA-256 mismatch for $($model.file): $actual" }
           }
+      - name: Verify RetouchFormer checkpoint and run real inference
+        run: |
+          python -c "import numpy as np; from humanpro.retouchformer import RetouchFormerEngine; engine=RetouchFormerEngine(device='cpu'); image=np.full((640,640,3), 180, dtype=np.uint8); mask=np.zeros((640,640), dtype=np.uint8); mask[120:520,120:520]=255; result=engine.retouch(image, mask, [(180,150,460,470)], 0.5); assert result.shape == image.shape and result.dtype == np.uint8 and np.any(result != image); print('RetouchFormer checkpoint loaded and real inference passed on CPU')"
       - name: Prepare third-party licenses
         shell: pwsh
         run: |
@@ -52,22 +57,29 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-all onnxruntime --collect-submodules mediapipe.tasks --hidden-import ai_edge_litert.interpreter --collect-all matplotlib --exclude-module tkinter --add-data "build_models;models" src/humanpro/__main__.py
+          pyinstaller --noconfirm --clean --windowed --name HumanPro --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-all onnxruntime --collect-submodules mediapipe.tasks --hidden-import ai_edge_litert.interpreter --collect-all matplotlib --collect-all torch --collect-all torchvision --collect-all einops --paths src/humanpro/retouchformer_vendor --collect-submodules model --exclude-module tkinter --add-data "build_models;models" --add-data "src/humanpro/retouchformer_vendor;humanpro/retouchformer_vendor" src/humanpro/__main__.py
           $modelRoot = Join-Path (Resolve-Path "dist/HumanPro") "_internal/models"
           if (-not (Test-Path $modelRoot)) { $modelRoot = Join-Path (Resolve-Path "dist/HumanPro") "models" }
-          $requiredModels = @("face_landmarker.task", "selfie_segmenter.tflite", "resnet18_v2.onnx")
+          $requiredModels = @("face_landmarker.task", "selfie_segmenter.tflite", "resnet18_v2.onnx", "gen_best.pth")
           foreach ($modelName in $requiredModels) {
             $matches = Get-ChildItem dist/HumanPro -Recurse -File -Filter $modelName
             if ($matches.Count -lt 1) { throw "Missing runtime model in installer: $modelName" }
           }
           $modelFiles = Get-ChildItem $modelRoot -Recurse -File -ErrorAction SilentlyContinue
-          if ($modelFiles.Count -lt 3) { throw "Expected three model files under bundled models directory, found $($modelFiles.Count)" }
+          if ($modelFiles.Count -lt 4) { throw "Expected four model files under bundled models directory, found $($modelFiles.Count)" }
           Get-ChildItem dist/HumanPro -Recurse -File | Where-Object { $_.Name -like "libLiteRtWebGpuAccelerator.dll" -or $_.Name -like "opencv_videoio_ffmpeg*.dll" } | Remove-Item -Force
           New-Item -ItemType Directory -Force dist/HumanPro/LICENSES | Out-Null
           Copy-Item LICENSE-APACHE-2.0.txt dist/HumanPro/LICENSES/Apache-2.0.txt
           Copy-Item LICENSE-BISENET-MIT.txt dist/HumanPro/LICENSES/BiSeNet-MIT.txt
           Copy-Item LICENSE-ONNXRUNTIME-MIT.txt dist/HumanPro/LICENSES/ONNX-Runtime-MIT.txt
           Copy-Item THIRD_PARTY_NOTICES.md dist/HumanPro/THIRD_PARTY_NOTICES.md
+      - name: Test packaged RetouchFormer assets
+        shell: pwsh
+        run: |
+          $checkpoint = Get-ChildItem dist/HumanPro -Recurse -File -Filter gen_best.pth | Select-Object -First 1
+          if (-not $checkpoint) { throw "RetouchFormer checkpoint missing from portable application" }
+          $actual = (Get-FileHash $checkpoint.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne "b377844b8109cbc936274e34e07db38624d8d84cbb7e6becfdbcea98f4c27805") { throw "Bundled RetouchFormer checkpoint hash mismatch" }
       - name: Test packaged face landmark and BiSeNet parsing runtime
         shell: pwsh
         run: |

@@ -14,7 +14,10 @@ def test_asset_paths_are_per_user_and_have_pinned_hashes(tmp_path: Path) -> None
     assert len(ASSETS["selfie_segmentation"]["sha256"]) == 64
     assert len(ASSETS["face_landmarker"]["sha256"]) == 64
     assert len(ASSETS["face_parsing"]["sha256"]) == 64
+    assert len(ASSETS["retouchformer"]["sha256"]) == 64
+    assert ASSETS["retouchformer"]["max_bytes"] >= 690_249_970
     assert asset_path("face_parsing", tmp_path) == tmp_path / "resnet18_v2.onnx"
+    assert asset_path("retouchformer", tmp_path) == tmp_path / "gen_best.pth"
 
 
 def test_unknown_asset_is_rejected(tmp_path: Path) -> None:

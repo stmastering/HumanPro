@@ -11,6 +11,13 @@ MODEL_DIR = Path(os.environ.get("APPDATA", Path.home())) / "HumanPro" / "models"
 _MODEL_LOCK = Lock()
 
 ASSETS = {
+    "retouchformer": {
+        "filename": "gen_best.pth",
+        "url": "https://huggingface.co/Davidscut/RetouchFormer/resolve/main/gen_best.pth",
+        "sha256": "b377844b8109cbc936274e34e07db38624d8d84cbb7e6becfdbcea98f4c27805",
+        "max_bytes": 800 * 1024 * 1024,
+        "signature": b"",
+    },
     "face_landmarker": {
         "filename": "face_landmarker.task",
         "url": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
@@ -120,5 +127,7 @@ def ensure_required_models(model_dir: Path = MODEL_DIR) -> dict[str, Path]:
     with _MODEL_LOCK:
         return {
             asset_id: download_asset(asset_id, model_dir)
-            for asset_id in ("face_landmarker", "selfie_segmentation", "face_parsing")
+            for asset_id in (
+                "face_landmarker", "selfie_segmentation", "face_parsing", "retouchformer"
+            )
         }

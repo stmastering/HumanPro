@@ -52,6 +52,19 @@ The supplied tensor shapes were inspected from the FlatBuffer metadata; this doe
 
 License/redistribution terms for these exact model weights and auxiliary files are not verified. They remain research-only and are not included in the Windows installer. HumanPro continues to use the independently pinned Apache-2.0 MediaPipe Face Landmarker for face detection and landmarks.
 
+### RetouchFormer — AAAI 2024
+
+- Architecture source: https://github.com/Davidcoach/RetouchFormer_AAAI_24
+- Authors: Wen Xue, Lianxin Xie, Le Jiang, Tianyi Chen, Chen Liu, Si Wu, Hau-San Wong.
+- Checkpoint: `gen_best.pth`, downloaded on demand from https://huggingface.co/Davidscut/RetouchFormer
+- SHA-256: `b377844b8109cbc936274e34e07db38624d8d84cbb7e6becfdbcea98f4c27805`
+- Checkpoint size: 690,249,970 bytes.
+- Hugging Face model card identifies the checkpoint license as MIT. This does not automatically license the upstream architecture source or training data.
+- The HumanPro maintainer confirms that permission from the authors has been obtained for this non-commercial research integration. Keep that permission record with the research project; do not infer commercial redistribution rights.
+- HumanPro vendors the inference architecture and replaces the upstream CUDA extension path with equivalent PyTorch tensor operations. NVIDIA StyleGAN2-NC CUDA kernel source files are intentionally not copied.
+- Runtime: optional PyTorch + torchvision + einops. The model is loaded lazily; its checkpoint is stored in the verified per-user model cache.
+- Research use: per-face 512×512 inference, then blending through HumanPro's semantic skin mask to protect eyes, eyebrows, lips and non-skin areas.
+
 ## Runtime libraries
 - MediaPipe: https://github.com/google-ai-edge/mediapipe — Apache-2.0.
 - LiteRT: https://github.com/google-ai-edge/LiteRT — Apache-2.0.
