@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSlider,
     QSystemTrayIcon,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -612,21 +613,18 @@ class HumanProWindow(QMainWindow):
         top = QHBoxLayout()
         top.setContentsMargins(2, 4, 2, 8)
         top.setSpacing(10)
-        self.brand_icon = QLabel()
-        self.brand_icon.setObjectName("brandIcon")
-        self.brand_icon.setFixedSize(34, 34)
-        brand_icon = _application_icon()
-        if not brand_icon.isNull():
-            self.brand_icon.setPixmap(
-                brand_icon.pixmap(32, 32)
-            )
-        top.addWidget(self.brand_icon)
-        self.brand_label = QLabel(
+        self.brand_label = QPushButton(
             '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
             '<span style="color:#e8792e;font-size:23px;font-weight:800;">Portraits</span>'
         )
-        self.brand_label.setTextFormat(Qt.TextFormat.RichText)
         self.brand_label.setObjectName("brandLabel")
+        self.brand_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.brand_label.setToolTip("О приложении Auto-Portraits")
+        self.brand_label.setStyleSheet(
+            "QPushButton#brandLabel { background: transparent; border: none; "
+            "padding: 0 2px; min-height: 34px; text-align: left; }"
+            "QPushButton#brandLabel:hover { background: #333333; }"
+        )
         top.addWidget(self.brand_label)
         top.addWidget(self.open_button)
         top.addStretch(1)
@@ -667,7 +665,51 @@ class HumanProWindow(QMainWindow):
         layout.addWidget(self.status)
         root = QWidget()
         root.setLayout(layout)
-        self.setCentralWidget(root)
+
+        self.about_page = QWidget()
+        about_layout = QVBoxLayout(self.about_page)
+        about_layout.setContentsMargins(42, 34, 42, 34)
+        about_layout.setSpacing(16)
+        about_title = QLabel(
+            '<span style="color:#f0f0f0;">Auto-</span>'
+            '<span style="color:#e8792e;">Portraits</span>'
+        )
+        about_title.setTextFormat(Qt.TextFormat.RichText)
+        about_title.setStyleSheet("font-size:30px;font-weight:800;")
+        about_layout.addWidget(about_title)
+        about_subtitle = QLabel("Локальная программа для интеллектуальной ретуши портретных фотографий.")
+        about_subtitle.setWordWrap(True)
+        about_subtitle.setStyleSheet("font-size:15px;color:#c9c9c9;")
+        about_layout.addWidget(about_subtitle)
+        about_features = QLabel(
+            "<b>Возможности</b><br><br>"
+            "• Автоматическое обнаружение лиц и анализ областей кожи.<br>"
+            "• Нейросетевое сглаживание кожи и обнаружение дефектов.<br>"
+            "• Настройка степени ретуши.<br>"
+            "• Просмотр результата и сравнение с оригиналом.<br>"
+            "• Пакетная обработка нескольких фотографий.<br>"
+            "• Экспорт обработанных изображений.<br><br>"
+            "<b>Конфиденциальность</b><br><br>"
+            "Обработка фотографий выполняется локально на компьютере. "
+            "Фотографии не отправляются на внешний сервер."
+        )
+        about_features.setWordWrap(True)
+        about_features.setTextFormat(Qt.TextFormat.RichText)
+        about_features.setStyleSheet("font-size:14px;line-height:1.5;color:#dedede;")
+        about_layout.addWidget(about_features)
+        about_layout.addStretch(1)
+        back_button = QPushButton("Вернуться к обработке")
+        back_button.setFixedWidth(220)
+        back_button.clicked.connect(lambda: self.pages.setCurrentIndex(0))
+        about_layout.addWidget(back_button)
+
+        self.pages = QTabWidget()
+        self.pages.setObjectName("mainPages")
+        self.pages.addTab(root, "Редактор")
+        self.pages.addTab(self.about_page, "О приложении")
+        self.pages.setCurrentIndex(0)
+        self.brand_label.clicked.connect(lambda: self.pages.setCurrentIndex(1))
+        self.setCentralWidget(self.pages)
 
     def _set_body_mode(self, enabled: bool) -> None:
         self.preview.body_edit_enabled = enabled
