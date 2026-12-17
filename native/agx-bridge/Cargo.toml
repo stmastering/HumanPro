@@ -1,0 +1,13 @@
+[package]
+name = "humanpro-agx-bridge"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "humanpro-agx"
+path = "src/main.rs"
+
+[dependencies]
+agx = { git = "https://github.com/zhjngli/AgX", package = "agx-photo", default-features = false }
+image = "0.25"

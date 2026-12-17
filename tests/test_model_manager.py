@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from humanpro.model_manager import ASSETS, _is_valid, asset_path, sha256_file
+from humanpro.model_manager import ASSETS, _is_valid, asset_path, download_asset, sha256_file
 
 
 def test_asset_paths_are_per_user_and_hashes_are_configured(tmp_path: Path) -> None:
@@ -78,3 +78,18 @@ def test_rejects_signature_outside_header_window(tmp_path: Path) -> None:
 
 
 
+
+
+
+def test_missing_model_fails_without_creating_cache_or_downloading(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="Скачивание отключено"):
+        download_asset("face_landmarker", tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_explicit_model_directory_is_used_without_fallback(tmp_path: Path) -> None:
+    expected = tmp_path / "face_landmarker.task"
+    assert asset_path("face_landmarker", tmp_path) == expected
+    with pytest.raises(FileNotFoundError, match="face_landmarker.task"):
+        download_asset("face_landmarker", tmp_path)
+    assert list(tmp_path.iterdir()) == []

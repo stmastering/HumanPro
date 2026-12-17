@@ -1,0 +1,16 @@
+[metadata]
+name = "Wedding"
+version = "1.0.0"
+author = "HumanPro"
+
+[tone]
+exposure = 0.15
+contrast = -12.0
+highlights = -24.0
+shadows = 16.0
+whites = 8.0
+blacks = 5.0
+
+[white_balance]
+temperature = 6.0
+tint = 2.0

@@ -183,10 +183,21 @@ class FaceMasker:
             ) from exc
         if parsing_model_path is None:
             raise RuntimeError("Для ретуши требуется BiSeNet ResNet18 v2 ONNX.")
+        # Read through Python's Unicode-aware filesystem API. Passing a path
+        # containing Cyrillic characters to MediaPipe's native Windows file
+        # reader can fail even when the file exists and is readable by Python.
+        try:
+            model_bytes = model_path.read_bytes()
+        except OSError as exc:
+            raise RuntimeError(
+                f"Не удалось прочитать модель Face Landmarker: {model_path} ({exc})"
+            ) from exc
+        if not model_bytes:
+            raise RuntimeError(f"Файл модели Face Landmarker пуст: {model_path}")
         self._mp = mp
         self._mesh = vision.FaceLandmarker.create_from_options(
             vision.FaceLandmarkerOptions(
-                base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
+                base_options=mp_python.BaseOptions(model_asset_buffer=model_bytes),
                 running_mode=vision.RunningMode.IMAGE,
                 num_faces=50,
                 min_face_detection_confidence=0.18,
