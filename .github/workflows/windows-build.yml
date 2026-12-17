@@ -123,17 +123,22 @@ jobs:
           New-Item -ItemType Directory -Force dist/AP/LICENSES/AgX | Out-Null
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/zhjngli/AgX/main/LICENSE-MIT" -OutFile dist/AP/LICENSES/AgX/MIT.txt
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/zhjngli/AgX/main/LICENSE-APACHE" -OutFile dist/AP/LICENSES/AgX/Apache-2.0.txt
-      - name: Test packaged face landmark and BiSeNet parsing runtime
+      - name: Test packaged face runtime from Unicode path
         shell: pwsh
         run: |
+          # Reproduce the user's Windows folder name: native model loading must
+          # work when the portable app is unpacked under a Cyrillic directory.
+          $unicodeRoot = Join-Path $env:RUNNER_TEMP "HumanPro-Автопортрет"
+          Copy-Item "dist/AP" $unicodeRoot -Recurse
+          $appExe = Join-Path $unicodeRoot "AP/AP.exe"
           $env:HUMANPRO_SELF_TEST_REPORT = Join-Path $env:RUNNER_TEMP "humanpro-face-runtime-selftest.txt"
-          $process = Start-Process -FilePath (Resolve-Path "dist/AP/AP.exe") -ArgumentList "--self-test-face-runtime" -Wait -PassThru
+          $process = Start-Process -FilePath $appExe -ArgumentList "--self-test-face-runtime" -Wait -PassThru
           if (-not (Test-Path $env:HUMANPRO_SELF_TEST_REPORT)) {
             throw "Packaged face runtime self-test did not create its report (process exit $($process.ExitCode))"
           }
           Get-Content $env:HUMANPRO_SELF_TEST_REPORT
           if ($process.ExitCode -ne 0) {
-            throw "Packaged MediaPipe and BiSeNet self-test failed (exit $($process.ExitCode))"
+            throw "Packaged MediaPipe and BiSeNet self-test failed from Unicode path (exit $($process.ExitCode))"
           }
       - name: Test packaged ABPN model inference
         shell: pwsh
