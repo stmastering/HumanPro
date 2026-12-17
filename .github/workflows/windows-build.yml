@@ -84,20 +84,20 @@ jobs:
           Copy-Item build_models/skin-blemish-768-gpu.tflite runtime_models/skin-blemish-768-gpu.tflite
           New-Item -ItemType Directory -Force assets | Out-Null
           python -c "from PySide6.QtCore import Qt; from PySide6.QtGui import QImage,QPainter; from PySide6.QtSvg import QSvgRenderer; from PIL import Image; r=QSvgRenderer('assets/ap-logo.svg'); q=QImage(256,256,QImage.Format.Format_ARGB32); q.fill(Qt.GlobalColor.transparent); p=QPainter(q); r.render(p); p.end(); q.save('assets/ap-icon.png'); Image.open('assets/ap-icon.png').save('assets/ap-icon.ico',sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
-          pyinstaller --noconfirm --clean --windowed --name AP --icon assets/ap-icon.ico --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-all onnxruntime --collect-submodules mediapipe.tasks --hidden-import ai_edge_litert.interpreter --exclude-module torch --exclude-module torchvision --exclude-module einops --exclude-module tkinter --exclude-module sounddevice --exclude-module PIL --add-data "runtime_models;models" --add-data "assets/ap-logo.svg;assets" src/humanpro/__main__.py
+          pyinstaller --noconfirm --clean --windowed --name AP --icon assets/ap-icon.ico --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-all onnxruntime --collect-submodules mediapipe.tasks --hidden-import ai_edge_litert.interpreter --exclude-module torch --exclude-module torchvision --exclude-module einops --exclude-module tkinter --exclude-module sounddevice --add-data "runtime_models;models" --add-data "assets/ap-logo.svg;assets" src/humanpro/__main__.py
           $requiredModels = @("face_landmarker.task", "selfie_segmenter.tflite", "resnet18_v2.onnx", "skin-smooth-512-gpu.tflite", "skin-blemish-768-gpu.tflite")
           foreach ($modelName in $requiredModels) {
             $matches = Get-ChildItem dist/AP -Recurse -File -Filter $modelName
             if ($matches.Count -lt 1) { throw "Missing runtime model in package: $modelName" }
           }
           $unwantedRuntime = @(
-            "PIL", "sounddevice", "_sounddevice_data"
+            "sounddevice", "_sounddevice_data"
           )
           foreach ($directory in $unwantedRuntime) {
             $matches = Get-ChildItem dist/AP/_internal -Directory -Recurse | Where-Object { $_.Name -eq $directory }
             foreach ($match in $matches) { Remove-Item $match.FullName -Recurse -Force }
           }
-          $forbidden = Get-ChildItem dist/AP -Recurse -File | Where-Object { $_.FullName -match '\\(PIL|sounddevice|_sounddevice_data)\\' }
+          $forbidden = Get-ChildItem dist/AP -Recurse -File | Where-Object { $_.FullName -match '\\(sounddevice|_sounddevice_data)\\' }
           if ($forbidden.Count -gt 0) { throw "Unwanted optional runtime package remains in distribution" }
           $torch = Get-ChildItem dist/AP -Recurse -File | Where-Object { $_.Name -match '^(torch|torchvision|c10|torch_cpu|torch_cuda).*\.(dll|pyd)$' }
           if ($torch.Count -gt 0) { throw "PyTorch runtime binaries must not be bundled" }
