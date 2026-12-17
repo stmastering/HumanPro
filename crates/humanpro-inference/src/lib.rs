@@ -130,17 +130,26 @@ impl Tensor {
         if shape.contains(&0) {
             return Err(TensorError::ZeroDimension);
         }
-        let expected = shape.iter().try_fold(1_usize, |count, dim| count.checked_mul(*dim))
+        let expected = shape
+            .iter()
+            .try_fold(1_usize, |count, dim| count.checked_mul(*dim))
             .ok_or(TensorError::ZeroDimension)?;
         if values.len() != expected {
-            return Err(TensorError::ElementCount { expected, actual: values.len() });
+            return Err(TensorError::ElementCount {
+                expected,
+                actual: values.len(),
+            });
         }
         Ok(Self { shape, values })
     }
 
     pub fn matches_shape(&self, expected: &[usize]) -> bool {
         self.shape.len() == expected.len()
-            && self.shape.iter().zip(expected).all(|(actual, wanted)| *wanted == 0 || actual == wanted)
+            && self
+                .shape
+                .iter()
+                .zip(expected)
+                .all(|(actual, wanted)| *wanted == 0 || actual == wanted)
     }
 
     pub fn shape(&self) -> &[usize] {
@@ -160,7 +169,9 @@ pub trait TensorRuntime {
 }
 
 pub fn contract_for(id: ModelId) -> &'static ModelContract {
-    MODEL_CONTRACTS.iter().find(|contract| contract.id == id)
+    MODEL_CONTRACTS
+        .iter()
+        .find(|contract| contract.id == id)
         .expect("every supported model has a declared contract")
 }
 
@@ -172,24 +183,41 @@ mod tests {
     fn all_control_branch_models_are_registered_once() {
         assert_eq!(MODEL_CONTRACTS.len(), 5);
         for (index, contract) in MODEL_CONTRACTS.iter().enumerate() {
-            assert!(!MODEL_CONTRACTS[index + 1..].iter().any(|other| other.id == contract.id));
+            assert!(!MODEL_CONTRACTS[index + 1..]
+                .iter()
+                .any(|other| other.id == contract.id));
             assert_eq!(contract.sha256.len(), 64);
         }
     }
 
     #[test]
     fn onnx_and_litert_tensor_shapes_match_the_control_branch() {
-        assert_eq!(contract_for(ModelId::FaceParsingBisenet).input_shape, [1, 3, 512, 512]);
-        assert_eq!(contract_for(ModelId::FaceParsingBisenet).output_shape, [1, 19, 0, 0]);
-        assert_eq!(contract_for(ModelId::AbpnSmoothing).input_shape, [1, 512, 512, 3]);
-        assert_eq!(contract_for(ModelId::AbpnBlemish).output_shape, [1, 768, 768, 1]);
+        assert_eq!(
+            contract_for(ModelId::FaceParsingBisenet).input_shape,
+            [1, 3, 512, 512]
+        );
+        assert_eq!(
+            contract_for(ModelId::FaceParsingBisenet).output_shape,
+            [1, 19, 0, 0]
+        );
+        assert_eq!(
+            contract_for(ModelId::AbpnSmoothing).input_shape,
+            [1, 512, 512, 3]
+        );
+        assert_eq!(
+            contract_for(ModelId::AbpnBlemish).output_shape,
+            [1, 768, 768, 1]
+        );
     }
 
     #[test]
     fn tensor_rejects_mismatched_value_count() {
         assert_eq!(
             Tensor::new(vec![1, 3, 2, 2], vec![0.0; 11]),
-            Err(TensorError::ElementCount { expected: 12, actual: 11 })
+            Err(TensorError::ElementCount {
+                expected: 12,
+                actual: 11
+            })
         );
     }
 
