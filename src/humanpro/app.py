@@ -6,7 +6,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QSlider,
-    QStackedWidget,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
@@ -476,51 +475,15 @@ def _application_icon() -> QIcon:
     return QIcon()
 
 
-def _action_icon(kind: str) -> QIcon:
-    """Create matching white/orange outline icons for the main toolbar."""
-    pixmap = QPixmap(64, 64)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    orange = QPen(QColor("#e8792e"), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-    white = QPen(QColor("#f0f0f0"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    if kind == "open":
-        painter.setPen(orange)
-        painter.drawLine(8, 19, 26, 19); painter.drawLine(26, 19, 32, 26)
-        painter.drawLine(32, 26, 56, 26); painter.drawLine(8, 19, 8, 48)
-        painter.drawLine(8, 48, 56, 48); painter.drawLine(56, 26, 51, 48)
-        painter.setPen(white); painter.drawLine(8, 19, 14, 11); painter.drawLine(14, 11, 28, 11)
-    elif kind == "sliders":
-        painter.setPen(white)
-        for y in (16, 32, 48): painter.drawLine(9, y, 55, y)
-        painter.setPen(orange); painter.setBrush(QColor("#252525"))
-        for x, y in ((25, 16), (43, 32), (19, 48)): painter.drawEllipse(x - 5, y - 5, 10, 10)
-    elif kind == "compare":
-        painter.setPen(orange); painter.drawRoundedRect(7, 11, 50, 42, 5, 5)
-        painter.drawLine(32, 12, 32, 52)
-        painter.setPen(white)
-        for y in (23, 31): painter.drawLine(14, y, 25, y); painter.drawLine(39, y, 50, y)
-    elif kind == "export":
-        painter.setPen(orange); painter.drawLine(32, 8, 32, 38)
-        painter.drawLine(21, 27, 32, 38); painter.drawLine(32, 38, 43, 27)
-        painter.setPen(white); painter.drawLine(12, 43, 12, 54)
-        painter.drawLine(12, 54, 52, 54); painter.drawLine(52, 54, 52, 43)
-    elif kind == "all":
-        painter.setPen(white); painter.drawRoundedRect(8, 8, 39, 39, 4, 4)
-        painter.setPen(orange); painter.drawRoundedRect(17, 17, 39, 39, 4, 4)
-        painter.drawLine(27, 36, 46, 36); painter.drawLine(36, 27, 36, 45)
-    painter.end()
-    return QIcon(pixmap)
+class ClickableLabel(QLabel):
+    clicked = Signal()
 
-
-def _icon_label(kind: str, tooltip: str) -> QLabel:
-    label = QLabel()
-    label.setPixmap(_action_icon(kind).pixmap(32, 32))
-    label.setFixedSize(36, 40)
-    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    label.setToolTip(tooltip)
-    return label
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
 
 class HumanProWindow(QMainWindow):
@@ -564,8 +527,8 @@ class HumanProWindow(QMainWindow):
             QLabel { color: #d7d7d7; }
             QPushButton {
                 background: #383838; color: #eeeeee; border: 1px solid #4a4a4a;
-                border-radius: 10px; padding: 6px 11px; min-height: 42px;
-                font-size: 13px; font-weight: 600; text-align: left;
+                border-radius: 10px; padding: 9px 16px; min-height: 20px;
+                font-size: 13px; font-weight: 600;
             }
             QPushButton:hover {
                 background: #484848; border-color: #666666;
@@ -635,8 +598,6 @@ class HumanProWindow(QMainWindow):
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
         self.strength.setValue(80)
-        self.strength.setMinimumWidth(120)
-        self.strength.setMaximumWidth(220)
         self.strength.valueChanged.connect(self._strength_changed)
         self.ai_toggle = QPushButton("AI +")
         self.ai_toggle.setCheckable(True)
@@ -645,51 +606,38 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
         self.ai_toggle.toggled.connect(self._toggle_ai)
 
-        self.open_button = QPushButton("Open Photo")
-        self.open_button.setIcon(_action_icon("open"))
-        self.open_button.setIconSize(QSize(32, 32))
+        self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
-        self.compare_button = QPushButton("Before / After")
-        self.compare_button.setIcon(_action_icon("compare"))
-        self.compare_button.setIconSize(QSize(32, 32))
+        self.compare_button = QPushButton("До / После")
         self.compare_button.clicked.connect(self.toggle_compare)
         self.compare_button.setCheckable(True)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
-        self.export_button = QPushButton("Export Photo")
-        self.export_button.setIcon(_action_icon("export"))
-        self.export_button.setIconSize(QSize(32, 32))
+        self.export_button = QPushButton("Экспорт одного фото")
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
-        self.run_button = QPushButton("Export All")
-        self.run_button.setIcon(_action_icon("all"))
-        self.run_button.setIconSize(QSize(32, 32))
+        self.run_button = QPushButton("Экспорт всех фото")
         self.run_button.clicked.connect(self.run_batch)
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
         top.setContentsMargins(2, 4, 2, 8)
-        top.setSpacing(8)
-        # QPushButton renders plain text, not rich text: keep the brand text
-        # literal here so HTML markup can never leak into the toolbar.
-        self.brand_label = QPushButton("Auto-Portraits")
+        top.setSpacing(10)
+        # Keep the original wordmark styling; only make it clickable.
+        self.brand_label = ClickableLabel(
+            '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
+            '<span style="color:#e8792e;font-size:23px;font-weight:800;">Portraits</span>'
+        )
+        self.brand_label.setTextFormat(Qt.TextFormat.RichText)
         self.brand_label.setObjectName("brandLabel")
         self.brand_label.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.brand_label.setToolTip("О приложении Auto-Portraits")
-        self.brand_label.setStyleSheet(
-            "QPushButton#brandLabel { color: #f0f0f0; font-size: 20px; "
-            "font-weight: 800; background: transparent; border: none; "
-            "padding: 0 2px; min-height: 34px; text-align: left; }"
-            "QPushButton#brandLabel:hover { background: #333333; }"
-        )
+        self.brand_label.setToolTip("О приложении")
+        self.brand_label.clicked.connect(self.show_about)
         top.addWidget(self.brand_label)
         top.addWidget(self.open_button)
+        top.addStretch(1)
         top.addWidget(self.ai_toggle)
-        top.addWidget(_icon_label("sliders", "Retouch Level"))
-        retouch_label = QLabel("Retouch Level")
-        retouch_label.setToolTip("Retouch Level")
-        retouch_label.setStyleSheet("font-size:13px;font-weight:600;color:#f0f0f0;")
-        top.addWidget(retouch_label)
+        top.addWidget(QLabel("Степень ретуши"))
         top.addWidget(self.strength, 1)
         top.addWidget(self.compare_button)
         top.addWidget(self.export_button)
@@ -725,52 +673,28 @@ class HumanProWindow(QMainWindow):
         layout.addWidget(self.status)
         root = QWidget()
         root.setLayout(layout)
+        self.setCentralWidget(root)
 
-        self.about_page = QWidget()
-        about_layout = QVBoxLayout(self.about_page)
-        about_layout.setContentsMargins(42, 34, 42, 34)
-        about_layout.setSpacing(16)
-        about_title = QLabel(
-            '<span style="color:#f0f0f0;">Auto-</span>'
-            '<span style="color:#e8792e;">Portraits</span>'
+    def show_about(self) -> None:
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("О приложении")
+        dialog.setTextFormat(Qt.TextFormat.RichText)
+        dialog.setText(
+            "<h2>Auto-Portraits</h2>"
+            "<h3>О приложении</h3>"
+            "<p>Локальная программа для интеллектуальной ретуши портретных фотографий.</p>"
+            "<h3>Возможности</h3>"
+            "<ul>"
+            "<li>Автоматическое обнаружение лиц.</li>"
+            "<li>Сглаживание кожи и удаление дефектов.</li>"
+            "<li>Настройка степени ретуши.</li>"
+            "<li>Сравнение с оригиналом.</li>"
+            "<li>Пакетная обработка и экспорт.</li>"
+            "</ul>"
+            "<p>Обработка фотографий выполняется локально на компьютере.</p>"
         )
-        about_title.setTextFormat(Qt.TextFormat.RichText)
-        about_title.setStyleSheet("font-size:30px;font-weight:800;")
-        about_layout.addWidget(about_title)
-        about_subtitle = QLabel("Локальная программа для интеллектуальной ретуши портретных фотографий.")
-        about_subtitle.setWordWrap(True)
-        about_subtitle.setStyleSheet("font-size:15px;color:#c9c9c9;")
-        about_layout.addWidget(about_subtitle)
-        about_features = QLabel(
-            "<b>Возможности</b><br><br>"
-            "• Автоматическое обнаружение лиц и анализ областей кожи.<br>"
-            "• Нейросетевое сглаживание кожи и обнаружение дефектов.<br>"
-            "• Настройка степени ретуши.<br>"
-            "• Просмотр результата и сравнение с оригиналом.<br>"
-            "• Пакетная обработка нескольких фотографий.<br>"
-            "• Экспорт обработанных изображений.<br><br>"
-            "<b>Конфиденциальность</b><br><br>"
-            "Обработка фотографий выполняется локально на компьютере. "
-            "Фотографии не отправляются на внешний сервер."
-        )
-        about_features.setWordWrap(True)
-        about_features.setTextFormat(Qt.TextFormat.RichText)
-        about_features.setStyleSheet("font-size:14px;line-height:1.5;color:#dedede;")
-        about_layout.addWidget(about_features)
-        about_layout.addStretch(1)
-        back_button = QPushButton("Вернуться к обработке")
-        back_button.setFixedWidth(220)
-        back_button.clicked.connect(lambda: self.pages.setCurrentIndex(0))
-        about_layout.addWidget(back_button)
-
-        # A stacked page switcher keeps the editor free of visible navigation tabs.
-        self.pages = QStackedWidget()
-        self.pages.setObjectName("mainPages")
-        self.pages.addWidget(root)
-        self.pages.addWidget(self.about_page)
-        self.pages.setCurrentIndex(0)
-        self.brand_label.clicked.connect(lambda: self.pages.setCurrentIndex(1))
-        self.setCentralWidget(self.pages)
+        dialog.addButton("Вернуться к обработке", QMessageBox.ButtonRole.AcceptRole)
+        dialog.exec()
 
     def _set_body_mode(self, enabled: bool) -> None:
         self.preview.body_edit_enabled = enabled
