@@ -1,0 +1,16 @@
+[metadata]
+name = "Kodak Portrait"
+version = "1.0.0"
+author = "HumanPro"
+
+[tone]
+exposure = 0.1
+contrast = -8.0
+highlights = -22.0
+shadows = 18.0
+whites = -8.0
+blacks = 7.0
+
+[white_balance]
+temperature = 8.0
+tint = 3.0
