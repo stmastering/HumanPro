@@ -84,7 +84,7 @@ def test_rejects_signature_outside_header_window(tmp_path: Path) -> None:
 def test_missing_model_fails_without_creating_cache_or_downloading(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="Скачивание отключено"):
         download_asset("face_landmarker", tmp_path)
-    assert not tmp_path.exists()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_explicit_model_directory_is_used_without_fallback(tmp_path: Path) -> None:
