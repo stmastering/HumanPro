@@ -8,7 +8,7 @@ distribution_policy:
     - resnet18_v2.onnx
     - skin-smooth-512-gpu.tflite
     - skin-blemish-768-gpu.tflite
-  install_location: "models/ inside the application bundle"
+  install_location: "_internal/models/ inside the PyInstaller one-folder bundle"
   fallback_cache: "%APPDATA%/HumanPro/models"
   download_policy: "Only download a missing runtime asset; HTTPS and pinned SHA-256"
   offline_policy: "All five runtime models work offline from the installed bundle"
@@ -61,6 +61,7 @@ runtime_assets:
     source: https://huggingface.co/ellyxeo/skin-retouch-gpu/resolve/main/skin-smooth-512-gpu.tflite.gz
     license: Apache-2.0
     sha256: c50b14b594f5136bccbf35ff11ea20c075f681ad4d088ecbc24466cdab52b043
+    max_bytes: 60000000
     bundled: true
 
   - id: abpn_blemish
@@ -70,6 +71,7 @@ runtime_assets:
     source: https://huggingface.co/ellyxeo/skin-retouch-gpu/resolve/main/skin-blemish-768-gpu.tflite.gz
     license: Apache-2.0
     sha256: 8dce541ec9c75fec40e85433832b4c781b9b7d7f23dfcbc93635bd222fdccfc5
+    max_bytes: 80000000
     bundled: true
 
   - id: blazeface
