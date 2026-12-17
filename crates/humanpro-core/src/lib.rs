@@ -46,8 +46,7 @@ pub fn process_rgba8(source: &RgbaImage, settings: EditSettings) -> RgbaImage {
 
             let luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
             for channel in &mut rgb {
-                *channel = (luminance + (*channel - luminance) * saturation_gain)
-                    .clamp(0.0, 1.0);
+                *channel = (luminance + (*channel - luminance) * saturation_gain).clamp(0.0, 1.0);
             }
 
             dst[0] = (linear_to_srgb(rgb[0]) * 255.0).round() as u8;
