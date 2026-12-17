@@ -130,8 +130,7 @@ impl eframe::App for HumanProApp {
                 ui.label("Exposure");
                 render_changed |= ui
                     .add(
-                        egui::Slider::new(&mut self.settings.exposure_ev, -4.0..=4.0)
-                            .suffix(" EV"),
+                        egui::Slider::new(&mut self.settings.exposure_ev, -4.0..=4.0).suffix(" EV"),
                     )
                     .changed();
                 ui.add_space(8.0);
