@@ -129,8 +129,10 @@ jobs:
           # Reproduce the user's Windows folder name: native model loading must
           # work when the portable app is unpacked under a Cyrillic directory.
           $unicodeRoot = Join-Path $env:RUNNER_TEMP "HumanPro-Автопортрет"
-          Copy-Item "dist/AP" $unicodeRoot -Recurse
-          $appExe = Join-Path $unicodeRoot "AP/AP.exe"
+          New-Item -ItemType Directory -Force $unicodeRoot | Out-Null
+          Copy-Item "dist/AP/*" $unicodeRoot -Recurse -Force
+          $appExe = Join-Path $unicodeRoot "AP.exe"
+          if (-not (Test-Path $appExe)) { throw "Unicode-path test package is missing AP.exe at $appExe" }
           $env:HUMANPRO_SELF_TEST_REPORT = Join-Path $env:RUNNER_TEMP "humanpro-face-runtime-selftest.txt"
           $process = Start-Process -FilePath $appExe -ArgumentList "--self-test-face-runtime" -Wait -PassThru
           if (-not (Test-Path $env:HUMANPRO_SELF_TEST_REPORT)) {
