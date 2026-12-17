@@ -13,8 +13,8 @@ distribution_policy:
   download_policy: "Only download a missing runtime asset; HTTPS and pinned SHA-256"
   offline_policy: "All five runtime models work offline from the installed bundle"
   runtime_pruning:
-    excluded_optional_packages: [Pillow, sounddevice]
-    rationale: "Pillow is build-only for icon generation; sounddevice is not imported by the AP runtime entry points. Matplotlib is retained because MediaPipe Face Landmarker imports it at runtime."
+    excluded_optional_packages: [sounddevice]
+    rationale: "Pillow and Matplotlib are required by the MediaPipe runtime in this packaged application; sounddevice is not imported by AP runtime entry points."
     verification: "Windows packaged self-tests must pass after pruning."
 
 runtime_assets:
