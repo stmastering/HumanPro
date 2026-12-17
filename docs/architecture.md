@@ -1,4 +1,4 @@
-# HumanPro architecture
+# AP architecture
 
 ## Product direction
 Independent local-first Windows portrait editor. FaceApp is used only as a public feature-category benchmark; no proprietary code, visual assets, branding or weights are reused. Visual direction: restrained dark graphite photo-editor workspace, with only essential controls.
@@ -58,7 +58,7 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 - Eye, eyebrow and lip landmark regions are removed from the smoothing mask. The mask is resized to source resolution for full-resolution export.
 - The Google MediaPipe Selfie Segmenter is executed through LiteRT for person segmentation. It is optional for face retouch and required only for Body Reshape; face smoothing does not fail if person segmentation is unavailable.
 - The current effect is OpenCV bilateral smoothing blended through a geometric face-oval mask. It is not semantic skin parsing or neural inpainting.
-- Both model assets are bundled in the Windows package and verified against pinned SHA-256 hashes. Source runs can download missing assets into `%APPDATA%\\HumanPro\\models`.
+- Both model assets are bundled in the Windows package and verified against pinned SHA-256 hashes. Source runs can download missing assets into `%APPDATA%\\AP\\models`.
 - Separate BlazeFace/FSSD detector files are not needed while Face Landmarker is used: its task bundle already performs face detection and returns dense landmarks. A separate `contours.tfl` is likewise redundant for the current geometry adapter. The supplied archive does not include a verified semantic skin parser. `retouch.tflite` remains disabled until its model card, license and tensor contract are verified.
 - Mouse wheel scales the preview from 10% to 800%; left-drag pans the image.
 
@@ -76,14 +76,14 @@ Record app version, model/runtime versions, model hashes, seed, device and proce
 
 ## Previous Retouch Studio mask architecture (reference)
 
-The `stmastering/2` branch `work/stable-0.8.0` uses a materially better semantic-mask pipeline than the current HumanPro oval mask:
+The `stmastering/2` branch `work/stable-0.8.0` uses a materially better semantic-mask pipeline than the current AP oval mask:
 
 - SCRFD supplies face boxes and five keypoints; MediaPipe Face Mesh landmarks provide precise eye, brow and lip exclusions.
 - BiSeNet ResNet-18 face parsing produces 19 semantic classes; the old adapter selects the upstream skin classes and maps the face crop back into the full image.
 - A separate YCbCr skin candidate mask and adaptive CIE Lab colour gate distinguish usable skin from hair, background and accessories. The pipeline keeps soft-skin, raw-candidate, clean-donor and exclusion masks separately.
 - If protected mode cannot establish a valid face/skin mask, the old pipeline deliberately performs no retouch instead of falling back to a frame-wide skin-colour mask.
-- This is the architecture worth porting into HumanPro. The supplied `models_bundled.zip` does not provide the same BiSeNet semantic parser weights; BlazeFace and `contours.tfl` are not substitutes.
-- The old source comments mark both SCRFD and BiSeNet weights as non-commercial research use. Their model licences and exact weight provenance must be cleared before bundling or distributing them. Do not copy those weights into HumanPro on the assumption that the source code licence also covers model weights.
+- This is the architecture worth porting into AP. The supplied `models_bundled.zip` does not provide the same BiSeNet semantic parser weights; BlazeFace and `contours.tfl` are not substitutes.
+- The old source comments mark both SCRFD and BiSeNet weights as non-commercial research use. Their model licences and exact weight provenance must be cleared before bundling or distributing them. Do not copy those weights into AP on the assumption that the source code licence also covers model weights.
 
 ## Windows package size strategy
 

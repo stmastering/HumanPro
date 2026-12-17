@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -16,14 +16,17 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidgetItem,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
     QSlider,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
 
+from humanpro.abpn import get_abpn_engine
 from humanpro.batch_grid import (
     CELL_SIZE,
     THUMBNAIL_ROLE,
@@ -34,14 +37,14 @@ from humanpro.batch_grid import (
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import blend_masked_preview
 from humanpro.model_manager import download_asset
+from humanpro.onnx_runtime import runtime_diagnostics
 from humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
     build_portrait_mask,
 )
-from humanpro.retouchformer import get_retouchformer_engine
 
-PREVIEW_MAX_EDGE = 2048
+PREVIEW_MAX_EDGE = 1536  # keep interactive preview memory bounded; exports remain full resolution
 
 
 def prepare_person_mask(image: np.ndarray, segmenter: LiteRTPersonSegmenter) -> np.ndarray:
@@ -304,7 +307,7 @@ class BatchWorker(QThread):
         masker = None
         try:
             masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
-            engine = get_retouchformer_engine()
+            engine = get_abpn_engine()
         except (RuntimeError, OSError, ValueError, cv2.error):
             if masker is not None:
                 masker.close()
@@ -338,7 +341,7 @@ class BatchWorker(QThread):
                             f"Ретушь лица {done}/{count}",
                         ),
                     )
-                    destination = self.output_dir / f"{source_path.stem}_humanpro.jpg"
+                    destination = self.output_dir / f"{source_path.stem}_AP.jpg"
                     extension = destination.suffix.lower() or ".jpg"
                     success, encoded_output = cv2.imencode(
                         extension, result, [cv2.IMWRITE_JPEG_QUALITY, 95]
@@ -359,7 +362,7 @@ class BatchWorker(QThread):
         self.finished_ok.emit(succeeded, failed, state)
 
 
-class RetouchFormerPreviewWorker(QThread):
+class ABPNPreviewWorker(QThread):
     progress = Signal(int, int, int)
     completed = Signal(int, object)
     failed = Signal(int, str)
@@ -379,7 +382,7 @@ class RetouchFormerPreviewWorker(QThread):
             if not self.boxes:
                 raise RuntimeError("Retouch-AI: лица не обнаружены.")
             self.progress.emit(self.generation, 25, 100)
-            engine = get_retouchformer_engine()
+            engine = get_abpn_engine()
             result = engine.retouch(
                 self.image, self.mask, self.boxes, strength=1.0,
                 progress=lambda done, count: self.progress.emit(
@@ -390,6 +393,12 @@ class RetouchFormerPreviewWorker(QThread):
             self.completed.emit(self.generation, result)
         except Exception as exc:  # noqa: BLE001 - report model/runtime failures to the UI
             self.failed.emit(self.generation, f"{type(exc).__name__}: {exc}")
+        finally:
+            # Release full-size preview buffers immediately after inference,
+            # even if the GUI keeps the completed QThread wrapper briefly.
+            self.image = None
+            self.mask = None
+            self.boxes = []
 
 
 class ExportWorker(QThread):
@@ -422,7 +431,7 @@ class ExportWorker(QThread):
             if not boxes:
                 raise RuntimeError("Лица не обнаружены")
             self.progress.emit(30, "Анализ кожи")
-            result = get_retouchformer_engine().retouch(
+            result = get_abpn_engine().retouch(
                 self.image, face_mask, boxes, strength=self.strength / 100.0,
                 progress=lambda done, count: self.progress.emit(
                     40 + round(45 * done / count), f"Ретушь лица {done}/{count}"
@@ -453,10 +462,37 @@ class ExportWorker(QThread):
                 segmenter.close()
 
 
+def _application_icon() -> QIcon:
+    candidates = [
+        Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2])) / "assets" / "ap-logo.svg",
+        Path(__file__).resolve().parents[2] / "assets" / "ap-logo.svg",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            icon = QIcon(str(candidate))
+            if not icon.isNull():
+                return icon
+    return QIcon()
+
+
+class ClickableLabel(QLabel):
+    clicked = Signal()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class HumanProWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("HumanPro")
+        self.setWindowTitle("Auto-Portraits")
+        self.setWindowIcon(_application_icon())
+        self.tray_icon: QSystemTrayIcon | None = None
+        self._setup_tray_icon()
         self.resize(1240, 800)
         self.setMinimumSize(900, 720)
         self.setAcceptDrops(True)
@@ -468,9 +504,10 @@ class HumanProWindow(QMainWindow):
         self.preview_person_mask: np.ndarray | None = None
         self.preview_smooth: np.ndarray | None = None
         self.preview_ai: np.ndarray | None = None
-        self.ai_worker: RetouchFormerPreviewWorker | None = None
+        self.ai_worker: ABPNPreviewWorker | None = None
         self.pending_ai_generation: int | None = None
         self.preview_cache: dict[str, tuple[np.ndarray, np.ndarray | None, np.ndarray | None, list]] = {}
+        self.preview_cache_limit = 1
         self.current_preview_cache_key: str | None = None
         self.body_operations: list[dict[str, object]] = []
         self.image_path: Path | None = None
@@ -480,6 +517,7 @@ class HumanProWindow(QMainWindow):
         self.output_dir: Path | None = None
         self.worker: BatchWorker | None = None
         self.preview_workers: list[PreviewWorker] = []
+        self.pending_preview: tuple[np.ndarray, int] | None = None
         self.preview_generation = 0
         self.export_worker: ExportWorker | None = None
         self.thumbnail_workers: list[ThumbnailWorker] = []
@@ -488,21 +526,31 @@ class HumanProWindow(QMainWindow):
             QMainWindow, QWidget { background: #252525; color: #e6e6e6; }
             QLabel { color: #d7d7d7; }
             QPushButton {
-                background: #3a3a3a; color: #eeeeee; border: 1px solid #505050;
-                border-radius: 4px; padding: 8px 13px; min-height: 18px;
+                background: #383838; color: #eeeeee; border: 1px solid #4a4a4a;
+                border-radius: 10px; padding: 9px 16px; min-height: 20px;
+                font-size: 13px; font-weight: 600;
             }
-            QPushButton:hover { background: #4a4a4a; }
+            QPushButton:hover {
+                background: #484848; border-color: #666666;
+            }
+            QPushButton:pressed {
+                background: #c96b25; border-color: #ed984e; padding-top: 10px;
+                padding-bottom: 8px;
+            }
             QPushButton:checked {
-                background: #d97732; color: #ffffff; border: 1px solid #f0a15e;
+                background: #e8792e; color: #ffffff; border: 1px solid #f39a58;
             }
-            QPushButton:disabled { color: #777777; background: #303030; }
+            QPushButton:checked:hover { background: #f0873e; }
+            QPushButton:disabled {
+                color: #777777; background: #303030; border-color: #393939;
+            }
             QListWidget {
                 background: #1d1d1d; color: #d9d9d9; border: 1px solid #414141;
-                border-radius: 4px; padding: 5px;
+                border-radius: 8px; padding: 5px;
             }
-            QSlider::groove:horizontal { height: 4px; background: #555555; }
+            QSlider::groove:horizontal { height: 4px; background: #555555; border-radius: 2px; }
             QSlider::handle:horizontal {
-                background: #c5c5c5; width: 13px; margin: -5px 0; border-radius: 6px;
+                background: #e8792e; width: 14px; margin: -5px 0; border-radius: 7px;
             }
         """)
 
@@ -551,7 +599,7 @@ class HumanProWindow(QMainWindow):
         self.strength.setRange(0, 100)
         self.strength.setValue(80)
         self.strength.valueChanged.connect(self._strength_changed)
-        self.ai_toggle = QPushButton("AI-ретушь")
+        self.ai_toggle = QPushButton("AI +")
         self.ai_toggle.setCheckable(True)
         self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
@@ -573,8 +621,20 @@ class HumanProWindow(QMainWindow):
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
-        for button in (self.open_button,):
-            top.addWidget(button)
+        top.setContentsMargins(2, 4, 2, 8)
+        top.setSpacing(10)
+        # Keep the original wordmark styling; only make it clickable.
+        self.brand_label = ClickableLabel(
+            '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
+            '<span style="color:#e8792e;font-size:23px;font-weight:800;">Portraits</span>'
+        )
+        self.brand_label.setTextFormat(Qt.TextFormat.RichText)
+        self.brand_label.setObjectName("brandLabel")
+        self.brand_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.brand_label.setToolTip("О приложении")
+        self.brand_label.clicked.connect(self.show_about)
+        top.addWidget(self.brand_label)
+        top.addWidget(self.open_button)
         top.addStretch(1)
         top.addWidget(self.ai_toggle)
         top.addWidget(QLabel("Степень ретуши"))
@@ -614,6 +674,27 @@ class HumanProWindow(QMainWindow):
         root = QWidget()
         root.setLayout(layout)
         self.setCentralWidget(root)
+
+    def show_about(self) -> None:
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("О приложении")
+        dialog.setTextFormat(Qt.TextFormat.RichText)
+        dialog.setText(
+            "<h2>Auto-Portraits</h2>"
+            "<h3>О приложении</h3>"
+            "<p>Локальная программа для интеллектуальной ретуши портретных фотографий.</p>"
+            "<h3>Возможности</h3>"
+            "<ul>"
+            "<li>Автоматическое обнаружение лиц.</li>"
+            "<li>Сглаживание кожи и удаление дефектов.</li>"
+            "<li>Настройка степени ретуши.</li>"
+            "<li>Сравнение с оригиналом.</li>"
+            "<li>Пакетная обработка и экспорт.</li>"
+            "</ul>"
+            "<p>Обработка фотографий выполняется локально на компьютере.</p>"
+        )
+        dialog.addButton("Вернуться к обработке", QMessageBox.ButtonRole.AcceptRole)
+        dialog.exec()
 
     def _set_body_mode(self, enabled: bool) -> None:
         self.preview.body_edit_enabled = enabled
@@ -677,7 +758,7 @@ class HumanProWindow(QMainWindow):
             self.batch_files.append(path)
             added.append(path)
             if self.output_dir is None:
-                self.output_dir = path.parent / "HumanPro_Export"
+                self.output_dir = path.parent / "AP_Export"
 
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, str(path))
@@ -813,13 +894,15 @@ class HumanProWindow(QMainWindow):
         key = self.current_preview_cache_key
         if key is None or self.preview_mask is None:
             return
+        # Keep only one previous photo's state. Copy-free references avoid
+        # doubling peak RAM; the cache eviction above releases stale buffers.
         self.preview_cache[key] = (
             self.preview_mask,
             self.preview_ai,
             self.preview_person_mask,
             list(self.preview_boxes),
         )
-        while len(self.preview_cache) > 2:
+        while len(self.preview_cache) > self.preview_cache_limit:
             self.preview_cache.pop(next(iter(self.preview_cache)))
 
     def _load_image_array(self, path: Path, image: np.ndarray) -> None:
@@ -852,7 +935,7 @@ class HumanProWindow(QMainWindow):
         self.current_preview_cache_key = self._preview_cache_key(path)
         self.queue.set_photo_progress(str(path), -1)
         self.strength.blockSignals(True)
-        self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 75))
+        self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 80))
         self.strength.blockSignals(False)
         self.ai_toggle.setChecked(True)
         self.ai_toggle.setEnabled(False)
@@ -892,14 +975,29 @@ class HumanProWindow(QMainWindow):
         self.status.setText(
             f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
         )
-        self.preview_worker = PreviewWorker(self.preview_original, generation)
-        self.preview_workers.append(self.preview_worker)
-        self.preview_worker.completed.connect(self._preview_ready)
-        self.preview_worker.body_mask_ready.connect(self._body_mask_ready)
-        self.preview_worker.body_mask_failed.connect(self._body_mask_failed)
-        self.preview_worker.failed.connect(self._preview_failed)
-        self.preview_worker.finished.connect(self._cleanup_preview_workers)
-        self.preview_worker.start()
+        # Never overlap face parsing with ABPN inference. The old AI
+        # worker owns large image/mask arrays until it exits; queue only the
+        # newest selected photo and start its analysis after QThread.finished.
+        if self.ai_worker is not None and self.ai_worker.isRunning():
+            self.pending_preview = (self.preview_original, generation)
+            return
+        # Keep at most one face-analysis worker alive. Rapid photo switching
+        # replaces the pending request instead of creating more model sessions.
+        if any(worker.isRunning() for worker in self.preview_workers):
+            self.pending_preview = (self.preview_original, generation)
+        else:
+            self._start_preview_worker(self.preview_original, generation)
+
+    def _start_preview_worker(self, image: np.ndarray, generation: int) -> None:
+        worker = PreviewWorker(image, generation)
+        self.preview_worker = worker
+        self.preview_workers.append(worker)
+        worker.completed.connect(self._preview_ready)
+        worker.body_mask_ready.connect(self._body_mask_ready)
+        worker.body_mask_failed.connect(self._body_mask_failed)
+        worker.failed.connect(self._preview_failed)
+        worker.finished.connect(self._cleanup_preview_workers)
+        worker.start()
 
     def _preview_ready(
         self, generation: int, mask: np.ndarray,
@@ -937,10 +1035,48 @@ class HumanProWindow(QMainWindow):
     def _preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
             self.status.setText(f"Ошибка анализа: {message}")
-            QMessageBox.warning(self, "HumanPro", message)
+            QMessageBox.warning(self, "AP", message)
 
     def _cleanup_preview_workers(self) -> None:
         self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
+        if not self.preview_workers and self.pending_preview is not None:
+            image, generation = self.pending_preview
+            if (
+                generation == self.preview_generation
+                and self.worker is None
+                and self.export_worker is None
+            ):
+                self.pending_preview = None
+                self._start_preview_worker(image, generation)
+
+    def _quiesce_preview_workers(self) -> None:
+        """Stop preview-side work before starting a full-resolution job."""
+        for worker in self.preview_workers:
+            worker.cancel()
+        for worker in self.preview_workers:
+            if worker.isRunning():
+                worker.wait()
+        self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
+        self.pending_ai_generation = None
+        if self.ai_worker is not None and self.ai_worker.isRunning():
+            self.ai_worker.wait()
+        self.pending_preview = None
+
+    def _resume_current_preview(self) -> None:
+        if self.worker is not None or self.export_worker is not None:
+            return
+        if self.preview_original is None:
+            return
+        if self.preview_mask is None and not self.preview_workers:
+            self.pending_preview = (self.preview_original, self.preview_generation)
+            self._cleanup_preview_workers()
+        elif (
+            self.preview_mask is not None
+            and self.preview_ai is None
+            and self.preview_boxes
+            and self.ai_toggle.isChecked()
+        ):
+            self._toggle_ai(True)
 
     def _update_run_state(self) -> None:
         self.run_button.setEnabled(
@@ -948,8 +1084,14 @@ class HumanProWindow(QMainWindow):
         )
 
     def run_batch(self) -> None:
-        if not self.batch_files or self.output_dir is None:
+        if (
+            not self.batch_files
+            or self.output_dir is None
+            or self.worker is not None
+            or self.export_worker is not None
+        ):
             return
+        self._quiesce_preview_workers()
         self._set_busy(True)
         if self.image_path is not None:
             self.photo_strengths[str(self.image_path.resolve())] = self.strength.value()
@@ -962,6 +1104,7 @@ class HumanProWindow(QMainWindow):
         self.worker.progress.connect(self._batch_progress)
         self.worker.photo_progress.connect(self._batch_photo_progress)
         self.worker.finished_ok.connect(self._batch_finished)
+        self.worker.finished.connect(self._batch_worker_finished)
         self.worker.start()
 
     def _batch_progress(self, done: int, total: int, filename: str) -> None:
@@ -992,14 +1135,18 @@ class HumanProWindow(QMainWindow):
         self.status.setText(
             f"Пакет {state}: успешно {succeeded}, ошибок {failed} • {self.output_dir}"
         )
+
+    def _batch_worker_finished(self) -> None:
         self.worker = None
         self._set_busy(False)
+        self._resume_current_preview()
 
     def _set_busy(self, busy: bool) -> None:
         for button in (
             self.open_button, self.export_button,
         ):
             button.setEnabled(not busy)
+        self.queue.setEnabled(not busy)
         self.run_button.setEnabled(
             not busy and bool(self.batch_files) and self.output_dir is not None
         )
@@ -1051,7 +1198,7 @@ class HumanProWindow(QMainWindow):
             return
         if self.image_path is not None:
             self.queue.set_photo_progress(str(self.image_path), 0, "AI-ретушь")
-        self.ai_worker = RetouchFormerPreviewWorker(
+        self.ai_worker = ABPNPreviewWorker(
             self.preview_original, self.preview_mask, self.preview_boxes, self.preview_generation
         )
         self.ai_worker.progress.connect(self._ai_progress_update)
@@ -1061,11 +1208,19 @@ class HumanProWindow(QMainWindow):
         self.ai_worker.start()
 
     def _ai_worker_finished(self) -> None:
-        if self.pending_ai_generation != self.preview_generation:
-            self.pending_ai_generation = None
-            return
+        # QThread.finished is emitted after run() has returned. Drop the
+        # finished worker reference so its Python wrapper cannot retain arrays.
+        self.ai_worker = None
+        pending_generation = self.pending_ai_generation
         self.pending_ai_generation = None
-        if self.preview_mask is not None and self.preview_ai is None:
+        if self.pending_preview is not None:
+            self._cleanup_preview_workers()
+            return
+        if (
+            pending_generation == self.preview_generation
+            and self.preview_mask is not None
+            and self.preview_ai is None
+        ):
             self._toggle_ai(True)
 
     def _ai_progress_update(self, generation: int, value: int, maximum: int) -> None:
@@ -1087,7 +1242,18 @@ class HumanProWindow(QMainWindow):
         self.preview.processed_border = True
         self.preview.update()
         self.render()
-        self.status.setText("AI • обработка завершена")
+        diagnostics = runtime_diagnostics()
+        self.status.setText("AI • ABPN LiteRT • обработка завершена")
+        self.status.setToolTip(
+            "ONNX-провайдеры (для BiSeNet): "
+            + ", ".join(diagnostics["available_providers"])
+            + "\\nПамять процесса (МБ): "
+            + str(diagnostics["process_memory_mb"] or "недоступно")
+            + "\\nПоследние времена инференса (с): "
+            + ", ".join(map(str, diagnostics["recent_inference_seconds"]))
+            + ("\\nОшибки DirectML: " + "; ".join(diagnostics["fallback_errors"])
+               if diagnostics["fallback_errors"] else "")
+        )
 
     def _ai_preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
@@ -1150,11 +1316,11 @@ class HumanProWindow(QMainWindow):
     def save_image(self) -> None:
         if self.original is None or self.image_path is None:
             return
-        if self.export_worker is not None and self.export_worker.isRunning():
+        if self.worker is not None or self.export_worker is not None:
             return
         filename, selected_filter = QFileDialog.getSaveFileName(
             self, "Экспорт фото",
-            str(self.image_path.with_name(f"{self.image_path.stem}_humanpro.jpg")),
+            str(self.image_path.with_name(f"{self.image_path.stem}_AP.jpg")),
             "JPEG (*.jpg *.jpeg);;PNG (*.png);;TIFF (*.tif *.tiff)"
         )
         if not filename:
@@ -1162,6 +1328,7 @@ class HumanProWindow(QMainWindow):
         if not Path(filename).suffix:
             filename += ".jpg" if "JPEG" in selected_filter else (".tif" if "TIFF" in selected_filter else ".png")
 
+        self._quiesce_preview_workers()
         self.open_button.setEnabled(False)
         self.queue.setEnabled(False)
         self.export_button.setEnabled(False)
@@ -1186,11 +1353,17 @@ class HumanProWindow(QMainWindow):
         self.export_worker.progress.connect(self._single_export_progress)
         self.export_worker.finished_ok.connect(self._export_succeeded)
         self.export_worker.failed.connect(self._export_failed)
+        self.export_worker.finished.connect(self._export_worker_finished)
         self.export_worker.start()
 
     def _single_export_progress(self, value: int, message: str) -> None:
         self.export_progress.setValue(value)
         self.export_progress.setFormat(f"%p% • {message}")
+
+    def _export_worker_finished(self) -> None:
+        self.export_worker = None
+        self._finish_export_ui()
+        self._resume_current_preview()
 
     def _finish_export_ui(self) -> None:
         self.open_button.setEnabled(True)
@@ -1208,27 +1381,54 @@ class HumanProWindow(QMainWindow):
         self.body_clear_button.setEnabled(body_enabled and bool(self.body_operations))
 
     def _export_succeeded(self, message: str) -> None:
-        self._finish_export_ui()
         self.status.setText(message)
 
     def _export_failed(self, message: str) -> None:
-        self._finish_export_ui()
         self.export_progress.setFormat("Ошибка экспорта")
         self.status.setText(f"Ошибка экспорта: {message}")
-        QMessageBox.warning(self, "HumanPro", message)
+        QMessageBox.warning(self, "Auto-Portraits", message)
+
+    def _setup_tray_icon(self) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        icon = _application_icon()
+        if icon.isNull():
+            return
+        self.tray_icon = QSystemTrayIcon(icon, self)
+        self.tray_icon.setToolTip("Auto-Portraits")
+        menu = QMenu(self)
+        open_action = QAction("Открыть Auto-Portraits", self)
+        open_action.triggered.connect(self.showNormal)
+        open_action.triggered.connect(self.raise_)
+        open_action.triggered.connect(self.activateWindow)
+        exit_action = QAction("Выход", self)
+        exit_action.triggered.connect(QApplication.quit)
+        menu.addAction(open_action)
+        menu.addSeparator()
+        menu.addAction(exit_action)
+        self.tray_icon.setContextMenu(menu)
+        self.tray_icon.activated.connect(self._tray_activated)
+        self.tray_icon.show()
+
+    def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger,
+                      QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
 
     def closeEvent(self, event: object) -> None:
         if self.worker is not None and self.worker.isRunning():
             self.worker.cancel()
             self.worker.wait()
-        for preview_worker in self.preview_workers:
-            if preview_worker.isRunning():
-                preview_worker.wait()
+        self._quiesce_preview_workers()
         for worker in self.thumbnail_workers:
             if worker.isRunning():
                 worker.wait()
         if self.export_worker is not None and self.export_worker.isRunning():
             self.export_worker.wait()
+        if self.ai_worker is not None and self.ai_worker.isRunning():
+            self.ai_worker.wait()
         event.accept()
 
 
@@ -1269,12 +1469,44 @@ def _face_runtime_self_test() -> int:
             masker.close()
 
 
+def _abpn_runtime_self_test() -> int:
+    """Load both pinned ABPN graphs and run a real synthetic inference pass."""
+    report = Path(
+        os.environ.get(
+            "HUMANPRO_ABPN_SELF_TEST_REPORT",
+            str(Path.cwd() / "humanpro-abpn-runtime-selftest.txt"),
+        )
+    )
+    try:
+        engine = get_abpn_engine()
+        probe = np.full((160, 160, 3), 112, dtype=np.uint8)
+        mask = np.full((160, 160), 255, dtype=np.uint8)
+        output = engine.retouch(probe, mask, [(20, 15, 140, 145)], strength=0.6)
+        if output.shape != probe.shape or output.dtype != np.uint8:
+            raise RuntimeError(f"Unexpected ABPN output: {output.shape}/{output.dtype}")
+        if not np.isfinite(output).all():
+            raise RuntimeError("ABPN output contains NaN/Inf")
+        report.write_text(
+            f"OK\\nshape={output.shape}\\nmodels=ABPN smoothing + blemish detector",
+            encoding="utf-8",
+        )
+        return 0
+    except (RuntimeError, OSError, ValueError, ImportError, cv2.error) as exc:
+        report.write_text(f"FAILED\\n{type(exc).__name__}: {exc}", encoding="utf-8")
+        return 22
+
+
 def main() -> int:
     if "--self-test-face-runtime" in sys.argv[1:]:
         return _face_runtime_self_test()
+    if "--self-test-abpn-runtime" in sys.argv[1:]:
+        return _abpn_runtime_self_test()
 
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
+    app.setApplicationName("AP")
+    app.setApplicationDisplayName("Auto-Portraits")
+    app.setOrganizationName("AP")
     window = HumanProWindow()
     window.show()
     return app.exec()

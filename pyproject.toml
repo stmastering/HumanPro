@@ -3,9 +3,9 @@ requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "humanpro"
+name = "ap-portrait-editor"
 version = "0.1.0"
-description = "Independent local-first portrait editor"
+description = "AP — local-first portrait retouching editor"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
@@ -15,17 +15,17 @@ dependencies = [
   "ai-edge-litert>=2.4.1,<3",
   "onnxruntime>=1.17,<2; platform_system != 'Windows'",
   "onnxruntime-directml==1.22.0; platform_system == 'Windows'",
-  "Pillow>=10.2,<14",
   "opencv-contrib-python>=4.11,<5",
+  "Pillow>=10.2,<14",
 ]
 
 [project.optional-dependencies]
-export = ["torch>=2.6,<2.7", "torchvision>=0.21,<0.22", "einops>=0.7,<1", "onnx>=1.16,<2"]
 dev = ["pytest>=8,<9", "ruff>=0.5,<1"]
 build = ["pyinstaller>=6.8,<7", "pytest>=8,<9", "ruff>=0.5,<1"]
 
 [project.scripts]
 humanpro = "humanpro.app:main"
+ap = "humanpro.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -36,5 +36,4 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-extend-exclude = ["src/humanpro/retouchformer_vendor"]
 target-version = "py311"
