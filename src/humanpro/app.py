@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSlider,
     QSystemTrayIcon,
-    QTabWidget,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -635,6 +635,8 @@ class HumanProWindow(QMainWindow):
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
         self.strength.setValue(80)
+        self.strength.setMinimumWidth(120)
+        self.strength.setMaximumWidth(220)
         self.strength.valueChanged.connect(self._strength_changed)
         self.ai_toggle = QPushButton("AI +")
         self.ai_toggle.setCheckable(True)
@@ -668,21 +670,20 @@ class HumanProWindow(QMainWindow):
         top = QHBoxLayout()
         top.setContentsMargins(2, 4, 2, 8)
         top.setSpacing(8)
-        self.brand_label = QPushButton(
-            '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
-            '<span style="color:#e8792e;font-size:23px;font-weight:800;">Portraits</span>'
-        )
+        # QPushButton renders plain text, not rich text: keep the brand text
+        # literal here so HTML markup can never leak into the toolbar.
+        self.brand_label = QPushButton("Auto-Portraits")
         self.brand_label.setObjectName("brandLabel")
         self.brand_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.brand_label.setToolTip("О приложении Auto-Portraits")
         self.brand_label.setStyleSheet(
-            "QPushButton#brandLabel { background: transparent; border: none; "
+            "QPushButton#brandLabel { color: #f0f0f0; font-size: 20px; "
+            "font-weight: 800; background: transparent; border: none; "
             "padding: 0 2px; min-height: 34px; text-align: left; }"
             "QPushButton#brandLabel:hover { background: #333333; }"
         )
         top.addWidget(self.brand_label)
         top.addWidget(self.open_button)
-        top.addStretch(1)
         top.addWidget(self.ai_toggle)
         top.addWidget(_icon_label("sliders", "Retouch Level"))
         retouch_label = QLabel("Retouch Level")
@@ -762,10 +763,11 @@ class HumanProWindow(QMainWindow):
         back_button.clicked.connect(lambda: self.pages.setCurrentIndex(0))
         about_layout.addWidget(back_button)
 
-        self.pages = QTabWidget()
+        # A stacked page switcher keeps the editor free of visible navigation tabs.
+        self.pages = QStackedWidget()
         self.pages.setObjectName("mainPages")
-        self.pages.addTab(root, "Редактор")
-        self.pages.addTab(self.about_page, "О приложении")
+        self.pages.addWidget(root)
+        self.pages.addWidget(self.about_page)
         self.pages.setCurrentIndex(0)
         self.brand_label.clicked.connect(lambda: self.pages.setCurrentIndex(1))
         self.setCentralWidget(self.pages)
