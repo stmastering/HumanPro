@@ -3,7 +3,7 @@
 ## Reference benchmark: FaceApp public feature descriptions
 The public FaceApp product pages describe portrait retouching, skin tone and blemish correction, wrinkle smoothing, makeup, hair color/style/volume, beard styles, facial feature sizing, eye color, light effects, background/effect filters, presets and before/after comparison. Store listings also describe age/gender transformations and style transfer. This is a feature-category benchmark only, not a specification to reproduce its implementation or assets.
 
-## HumanPro scope
+## AP scope
 
 | Capability | Target | Planned implementation |
 |---|---|---|

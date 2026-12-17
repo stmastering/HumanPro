@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 
+from humanpro.onnx_runtime import create_session, run_inference
+
 
 class LiteRTPersonSegmenter:
     """Local person mask for optional body reshaping."""
@@ -90,13 +92,7 @@ class BiSeNetFaceParser:
         if session is None:
             if not model_path.is_file():
                 raise RuntimeError(f"Не найдена модель сегментации кожи: {model_path}")
-            options = ort.SessionOptions()
-            options.intra_op_num_threads = 4
-            options.inter_op_num_threads = 1
-            options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            session = ort.InferenceSession(
-                str(model_path), sess_options=options, providers=["CPUExecutionProvider"]
-            )
+            session = create_session(ort, model_path, prefer_gpu=True)
         self.session = session
         self.input_name = self.session.get_inputs()[0].name
         self.output_name = self.session.get_outputs()[0].name
@@ -112,7 +108,9 @@ class BiSeNetFaceParser:
             cv2.COLOR_BGR2RGB,
         ).astype(np.float32) / 255.0
         tensor = ((rgb - self.mean) / self.std).transpose(2, 0, 1)[None, ...]
-        output = self.session.run([self.output_name], {self.input_name: tensor})[0]
+        output = run_inference(
+            self.session, [self.output_name], {self.input_name: tensor}
+        )[0]
         logits = np.asarray(output)
         if logits.ndim != 4 or logits.shape[0] != 1 or logits.shape[1] != 19:
             raise RuntimeError(f"Неожиданная форма выхода BiSeNet: {logits.shape}")
@@ -185,14 +183,25 @@ class FaceMasker:
             ) from exc
         if parsing_model_path is None:
             raise RuntimeError("Для ретуши требуется BiSeNet ResNet18 v2 ONNX.")
+        # Read through Python's Unicode-aware filesystem API. Passing a path
+        # containing Cyrillic characters to MediaPipe's native Windows file
+        # reader can fail even when the file exists and is readable by Python.
+        try:
+            model_bytes = model_path.read_bytes()
+        except OSError as exc:
+            raise RuntimeError(
+                f"Не удалось прочитать модель Face Landmarker: {model_path} ({exc})"
+            ) from exc
+        if not model_bytes:
+            raise RuntimeError(f"Файл модели Face Landmarker пуст: {model_path}")
         self._mp = mp
         self._mesh = vision.FaceLandmarker.create_from_options(
             vision.FaceLandmarkerOptions(
-                base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
+                base_options=mp_python.BaseOptions(model_asset_buffer=model_bytes),
                 running_mode=vision.RunningMode.IMAGE,
-                num_faces=20,
-                min_face_detection_confidence=0.35,
-                min_face_presence_confidence=0.35,
+                num_faces=50,
+                min_face_detection_confidence=0.18,
+                min_face_presence_confidence=0.18,
             )
         )
         self.parser = BiSeNetFaceParser(parsing_model_path)
@@ -211,12 +220,15 @@ class FaceMasker:
         x0 = round(center_x - side * 0.5)
         y0 = round(center_y - side * 0.5)
         x1, y1 = x0 + side, y0 + side
-        pad_left, pad_top = max(0, -x0), max(0, -y0)
-        pad_right, pad_bottom = max(0, x1 - width), max(0, y1 - height)
-        padded = cv2.copyMakeBorder(
-            image, pad_top, pad_bottom, pad_left, pad_right, cv2.BORDER_REPLICATE
-        )
-        crop = padded[y0 + pad_top:y1 + pad_top, x0 + pad_left:x1 + pad_left]
+        clipped_x0, clipped_y0 = max(0, x0), max(0, y0)
+        clipped_x1, clipped_y1 = min(width, x1), min(height, y1)
+        pad_left, pad_top = clipped_x0 - x0, clipped_y0 - y0
+        pad_right, pad_bottom = x1 - clipped_x1, y1 - clipped_y1
+        crop = image[clipped_y0:clipped_y1, clipped_x0:clipped_x1]
+        if any((pad_left, pad_top, pad_right, pad_bottom)):
+            crop = cv2.copyMakeBorder(
+                crop, pad_top, pad_bottom, pad_left, pad_right, cv2.BORDER_REPLICATE
+            )
         return crop, (x0, y0, x1, y1)
 
     @staticmethod
@@ -277,10 +289,19 @@ class FaceMasker:
                     candidates.append(mapped)
 
         detect(frame)
+        # A low-resolution group photo may fit into one 1024px frame while
+        # individual faces remain too small. Run an enlarged full-frame pass
+        # before tiled detection so those faces get a second chance.
+        tile_size = 768
+        upscale = 2.0
+        if frame_h <= tile_size and frame_w <= tile_size:
+            enlarged_frame = cv2.resize(
+                frame, None, fx=upscale, fy=upscale,
+                interpolation=cv2.INTER_CUBIC,
+            )
+            detect(enlarged_frame, source_scale=upscale)
         # Overlapping, enlarged tiles recover small faces that are missed in a
         # full-frame group shot. Detections are mapped back before de-duplication.
-        tile_size = 1024
-        upscale = 1.5
         for y in self._tile_starts(frame_h, tile_size):
             for x in self._tile_starts(frame_w, tile_size):
                 tile = frame[y:min(y + tile_size, frame_h),
@@ -308,15 +329,14 @@ class FaceMasker:
                 continue
             unique.append(face)
             boxes.append(box)
-            if len(unique) >= 20:
+            if len(unique) >= 50:
                 break
         return unique
 
-    def face_boxes(self, bgr: np.ndarray) -> list[tuple[float, float, float, float]]:
-        """Return deduplicated face boxes in source-image pixel coordinates."""
+    def _boxes_from_faces(self, bgr: np.ndarray, faces: list) -> list[tuple[float, float, float, float]]:
         height, width = bgr.shape[:2]
         boxes = []
-        for landmarks in self._detect_face_landmarks(bgr):
+        for landmarks in faces:
             left, top, right, bottom = self._landmark_box(landmarks)
             boxes.append((
                 max(0.0, left * width),
@@ -326,13 +346,28 @@ class FaceMasker:
             ))
         return boxes
 
-    def mask(self, bgr: np.ndarray) -> np.ndarray:
-        height, width = bgr.shape[:2]
+    def face_boxes(self, bgr: np.ndarray) -> list[tuple[float, float, float, float]]:
+        """Return deduplicated face boxes in source-image pixel coordinates."""
+        return self._boxes_from_faces(bgr, self._detect_face_landmarks(bgr))
+
+    def mask_and_boxes(
+        self, bgr: np.ndarray
+    ) -> tuple[np.ndarray, list[tuple[float, float, float, float]]]:
+        """Detect faces once and reuse the same landmarks for mask and inference boxes."""
         faces = self._detect_face_landmarks(bgr)
+        return self._mask_from_faces(bgr, faces), self._boxes_from_faces(bgr, faces)
+
+    def mask(self, bgr: np.ndarray) -> np.ndarray:
+        return self._mask_from_faces(bgr, self._detect_face_landmarks(bgr))
+
+    def _mask_from_faces(self, bgr: np.ndarray, faces: list) -> np.ndarray:
+        height, width = bgr.shape[:2]
         if not faces:
             return np.zeros((height, width), dtype=np.uint8)
 
-        mask = np.zeros((height, width), dtype=np.float32)
+        # Store the full-resolution composite mask as uint8 (1 byte/pixel),
+        # not float32 (4 bytes/pixel); face-local parsing remains float32.
+        mask = np.zeros((height, width), dtype=np.uint8)
         for landmarks in faces:
             # Convert reduced-preview landmarks back to original coordinates.
             crop, (x0, y0, x1, y1) = self._face_crop(bgr, landmarks)
@@ -363,11 +398,13 @@ class FaceMasker:
                 continue
             src_x0, src_y0 = dst_x0 - x0, dst_y0 - y0
             src_x1, src_y1 = src_x0 + dst_x1 - dst_x0, src_y0 + dst_y1 - dst_y0
-            region = soft[src_y0:src_y1, src_x0:src_x1]
+            region = np.rint(np.clip(
+                soft[src_y0:src_y1, src_x0:src_x1], 0.0, 1.0
+            ) * 255).astype(np.uint8)
             mask[dst_y0:dst_y1, dst_x0:dst_x1] = np.maximum(
                 mask[dst_y0:dst_y1, dst_x0:dst_x1], region
             )
-        return np.rint(np.clip(mask, 0.0, 1.0) * 255).astype(np.uint8)
+        return mask
 
     def close(self) -> None:
         self._mesh.close()

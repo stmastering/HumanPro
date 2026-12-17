@@ -128,7 +128,7 @@ def blend_masked_preview(
         raise ValueError("original and smoothed must be matching uint8 BGR images")
     if mask.dtype != np.uint8 or mask.shape != original.shape[:2]:
         raise ValueError("mask must be a uint8 array matching the image")
-    amount = float(np.clip(strength, 0, 100)) / 100.0 * 0.85
+    amount = min(1.0, float(np.clip(strength, 0, 100)) / 100.0 * 1.08)
     alpha = (mask.astype(np.float32) / 255.0 * amount)[..., None]
     blended = (
         original.astype(np.float32) * (1.0 - alpha)
@@ -176,7 +176,9 @@ def retouch_image_tiled(
     if tile_size < 64:
         raise ValueError("tile_size must be at least 64")
 
-    amount = float(np.clip(strength, 0, 100)) / 100.0 * 0.85
+    # Keep export intensity identical to the interactive preview (which
+    # applies the same 8% perceptual-strength compensation).
+    amount = min(1.0, float(np.clip(strength, 0, 100)) / 100.0 * 1.08)
     if amount == 0.0 or not np.any(mask):
         if progress:
             progress(1, 1)

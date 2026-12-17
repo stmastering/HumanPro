@@ -161,3 +161,15 @@ def test_tiled_retouch_zero_strength_is_identity():
     image = np.random.default_rng(79).integers(0, 256, (40, 50, 3), dtype=np.uint8)
     mask = np.full(image.shape[:2], 255, dtype=np.uint8)
     assert np.array_equal(retouch_image_tiled(image, mask, 0), image)
+
+
+def test_preview_strength_matches_export_intensity_without_dampening():
+    from humanpro.image_ops import blend_masked_preview
+
+    original = np.full((4, 4, 3), 20, dtype=np.uint8)
+    retouched = np.full((4, 4, 3), 220, dtype=np.uint8)
+    mask = np.full((4, 4), 255, dtype=np.uint8)
+
+    result = blend_masked_preview(original, retouched, mask, 70)
+
+    assert np.all(result == 171)

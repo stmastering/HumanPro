@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from humanpro.model_manager import ASSETS, _expected_sha256, _is_valid, asset_path, sha256_file
+from humanpro.model_manager import ASSETS, _is_valid, asset_path, download_asset, sha256_file
 
 
 def test_asset_paths_are_per_user_and_hashes_are_configured(tmp_path: Path) -> None:
@@ -14,11 +14,13 @@ def test_asset_paths_are_per_user_and_hashes_are_configured(tmp_path: Path) -> N
     assert len(ASSETS["selfie_segmentation"]["sha256"]) == 64
     assert len(ASSETS["face_landmarker"]["sha256"]) == 64
     assert len(ASSETS["face_parsing"]["sha256"]) == 64
-    assert ASSETS["retouchformer"]["sha256"] == "0" * 64
-    assert ASSETS["retouchformer"]["sha256_url"].endswith("retouchformer.onnx.sha256")
-    assert ASSETS["retouchformer"]["max_bytes"] >= 690_249_970
+    assert len(ASSETS["abpn_smooth"]["sha256"]) == 64
+    assert len(ASSETS["abpn_blemish"]["sha256"]) == 64
+    assert ASSETS["abpn_smooth"]["filename"].endswith(".tflite")
+    assert ASSETS["abpn_blemish"]["filename"].endswith(".tflite")
     assert asset_path("face_parsing", tmp_path) == tmp_path / "resnet18_v2.onnx"
-    assert asset_path("retouchformer", tmp_path) == tmp_path / "retouchformer.onnx"
+    assert asset_path("abpn_smooth", tmp_path) == tmp_path / "skin-smooth-512-gpu.tflite"
+    assert asset_path("abpn_blemish", tmp_path) == tmp_path / "skin-blemish-768-gpu.tflite"
 
 
 def test_unknown_asset_is_rejected(tmp_path: Path) -> None:
@@ -76,21 +78,18 @@ def test_rejects_signature_outside_header_window(tmp_path: Path) -> None:
 
 
 
-def test_cached_retouchformer_checksum_is_available_offline(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    digest = "a" * 64
-    asset = {
-        "filename": "retouchformer.onnx",
-        "sha256": "0" * 64,
-        "sha256_url": "https://example.invalid/retouchformer.onnx.sha256",
-    }
-    (tmp_path / "retouchformer.onnx.sha256").write_text(
-        f"{digest}  retouchformer.onnx\n", encoding="ascii"
-    )
 
-    def fail_if_network_is_used(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("Cached checksum should avoid a network request")
 
-    monkeypatch.setattr("urllib.request.urlopen", fail_if_network_is_used)
-    assert _expected_sha256(asset, tmp_path) == digest
+
+def test_missing_model_fails_without_creating_cache_or_downloading(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="Скачивание отключено"):
+        download_asset("face_landmarker", tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_explicit_model_directory_is_used_without_fallback(tmp_path: Path) -> None:
+    expected = tmp_path / "face_landmarker.task"
+    assert asset_path("face_landmarker", tmp_path) == expected
+    with pytest.raises(FileNotFoundError, match="face_landmarker.task"):
+        download_asset("face_landmarker", tmp_path)
+    assert list(tmp_path.iterdir()) == []
