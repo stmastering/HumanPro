@@ -36,6 +36,7 @@ from humanpro.batch_grid import (
 )
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import blend_masked_preview
+from humanpro.lightroom_presets import PRESETS, apply_preset
 from humanpro.model_manager import download_asset
 from humanpro.onnx_runtime import runtime_diagnostics
 from humanpro.portrait_ai import (
@@ -413,6 +414,7 @@ class ExportWorker(QThread):
         strength: int,
         body_operations: list[dict[str, object]],
         lock_background: bool,
+        preset_id: str | None = None,
     ) -> None:
         super().__init__()
         self.image = image
@@ -420,6 +422,7 @@ class ExportWorker(QThread):
         self.strength = strength
         self.body_operations = body_operations
         self.lock_background = lock_background
+        self.preset_id = preset_id
 
     def run(self) -> None:
         masker = None
@@ -444,6 +447,8 @@ class ExportWorker(QThread):
                     result, person_mask, self.body_operations,
                     lock_background=self.lock_background,
                 )
+            if self.preset_id:
+                result = apply_preset(result, self.preset_id)
             self.progress.emit(92, "Сохранение файла")
             extension = self.destination.suffix.lower() or ".jpg"
             params = [cv2.IMWRITE_JPEG_QUALITY, 95] if extension in (".jpg", ".jpeg") else []
@@ -497,6 +502,7 @@ class HumanProWindow(QMainWindow):
         self.setMinimumSize(900, 720)
         self.setAcceptDrops(True)
         self.original: np.ndarray | None = None
+        self.active_lightroom_preset: str | None = None
         self.preview_original: np.ndarray | None = None
         self.preview_result: np.ndarray | None = None
         self.preview_mask: np.ndarray | None = None
@@ -617,6 +623,14 @@ class HumanProWindow(QMainWindow):
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
         self.run_button = QPushButton("Экспорт всех фото")
+        self.preset_buttons: list[QPushButton] = []
+        for preset_id, label in (("preset1", "Пресет 1"), ("preset2", "Пресет 2"), ("preset3", "Пресет 3")):
+            button = QPushButton(label)
+            button.setCheckable(True)
+            button.setEnabled(False)
+            button.setToolTip(str(PRESETS[preset_id]["name"]))
+            button.clicked.connect(lambda checked=False, pid=preset_id: self.select_lightroom_preset(pid))
+            self.preset_buttons.append(button)
         self.run_button.clicked.connect(self.run_batch)
         self.run_button.setEnabled(False)
 
@@ -657,6 +671,12 @@ class HumanProWindow(QMainWindow):
 
         layout = QVBoxLayout()
         layout.addLayout(top)
+        preset_row = QHBoxLayout()
+        preset_row.addWidget(QLabel("Цветокоррекция Lightroom:"))
+        for button in self.preset_buttons:
+            preset_row.addWidget(button)
+        preset_row.addStretch(1)
+        layout.addLayout(preset_row)
         layout.addLayout(center, 1)
         queue_header = QHBoxLayout()
         queue_header.addWidget(self.queue_count)
@@ -942,6 +962,8 @@ class HumanProWindow(QMainWindow):
         self.show_mask = False
         self.compare_button.setChecked(True)
         self.export_button.setEnabled(True)
+        for button in self.preset_buttons:
+            button.setEnabled(True)
         self.compare_button.setEnabled(False)
         for worker in self.preview_workers:
             worker.cancel()
@@ -1291,9 +1313,23 @@ class HumanProWindow(QMainWindow):
                 self.preview_result, self.preview_person_mask, self.body_operations,
                 lock_background=self.lock_background.isChecked(),
             )
+        if self.active_lightroom_preset:
+            self.preview_result = apply_preset(self.preview_result, self.active_lightroom_preset)
         self._show(self.preview_original if self.show_original else self.preview_result)
         if not np.any(self.preview_mask):
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
+
+    def select_lightroom_preset(self, preset_id: str) -> None:
+        if self.preview_original is None:
+            self.status.setText("Сначала откройте фотографию.")
+            return
+        self.active_lightroom_preset = preset_id
+        for index, button in enumerate(self.preset_buttons, start=1):
+            button.blockSignals(True)
+            button.setChecked(preset_id == f"preset{index}")
+            button.blockSignals(False)
+        self.render()
+        self.status.setText(f"Применён Lightroom: {PRESETS[preset_id]['name']}")
 
     def _show(self, image: np.ndarray) -> None:
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
@@ -1347,6 +1383,7 @@ class HumanProWindow(QMainWindow):
             self.strength.value(),
             [dict(operation) for operation in self.body_operations],
             self.lock_background.isChecked(),
+            self.active_lightroom_preset,
         )
         self.export_progress.setValue(0)
         self.export_progress.setFormat("%p% • подготовка")
