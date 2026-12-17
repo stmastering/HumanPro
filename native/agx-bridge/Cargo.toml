@@ -10,3 +10,4 @@ path = "src/main.rs"
 
 [dependencies]
 agx-photo = { git = "https://github.com/zhjngli/AgX", package = "agx-photo", default-features = false }
+image = "0.25"
