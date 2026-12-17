@@ -242,7 +242,10 @@ impl eframe::App for HumanProApp {
                         self.add_photos();
                     }
                     if ui
-                        .add_enabled(self.selected_queue_index.is_some(), egui::Button::new("Убрать"))
+                        .add_enabled(
+                            self.selected_queue_index.is_some(),
+                            egui::Button::new("Убрать"),
+                        )
                         .clicked()
                     {
                         self.remove_selected();
