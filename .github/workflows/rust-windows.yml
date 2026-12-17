@@ -1,0 +1,42 @@
+name: Rust Windows
+
+on:
+  push:
+    branches: [feature/rust-native-rewrite]
+  pull_request:
+    branches: [feature/rust-native-rewrite]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: humanpro-rust-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run workspace tests
+        run: cargo test --workspace
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Build Windows application
+        run: cargo build --release -p humanpro-app --target x86_64-pc-windows-msvc
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: HumanPro-Rust-Windows-x64
+          path: target/x86_64-pc-windows-msvc/release/HumanPro.exe
+          if-no-files-found: error
+          retention-days: 14

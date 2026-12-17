@@ -1,0 +1,15 @@
+[package]
+name = "humanpro-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "HumanPro"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
+humanpro-core = { path = "../humanpro-core" }
+image.workspace = true
+rfd = "0.15"

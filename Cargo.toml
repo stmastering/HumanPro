@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/humanpro-core",
+    "crates/humanpro-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-HumanPro-Research"
+authors = ["HumanPro contributors"]
+
+[workspace.dependencies]
+image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png", "tiff", "webp"] }
+rayon = "1.10"
