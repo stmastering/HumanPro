@@ -1,0 +1,15 @@
+[metadata]
+name = "Cinematic"
+version = "1.0.0"
+author = "HumanPro"
+
+[tone]
+contrast = 16.0
+highlights = -25.0
+shadows = 10.0
+whites = -10.0
+blacks = -12.0
+
+[white_balance]
+temperature = 4.0
+tint = -4.0
