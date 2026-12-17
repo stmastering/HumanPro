@@ -25,12 +25,11 @@ pub enum RuntimeFamily {
 pub enum TensorLayout {
     Nhwc,
     Nchw,
-    SingleChannelNhw,
     LandmarkTask,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ModelContract {
+/// A zero in a declared shape is a wildcard for a runtime-determined dimension.\npub struct ModelContract {
     pub id: ModelId,
     pub asset_name: &'static str,
     pub sha256: &'static str,
@@ -60,7 +59,8 @@ pub const MODEL_CONTRACTS: &[ModelContract] = &[
         input_layout: TensorLayout::Nchw,
         input_shape: &[1, 3, 512, 512],
         output_layout: TensorLayout::Nchw,
-        output_shape: &[1, 19, 512, 512],
+        // Spatial dimensions are dynamic in the ONNX graph output.
+        output_shape: &[1, 19, 0, 0],
     },
     ModelContract {
         id: ModelId::AbpnSmoothing,
@@ -79,7 +79,7 @@ pub const MODEL_CONTRACTS: &[ModelContract] = &[
         runtime: RuntimeFamily::LiteRt,
         input_layout: TensorLayout::Nhwc,
         input_shape: &[1, 768, 768, 3],
-        output_layout: TensorLayout::SingleChannelNhw,
+        output_layout: TensorLayout::Nhwc,
         output_shape: &[1, 768, 768, 1],
     },
     ModelContract {
@@ -137,7 +137,7 @@ impl Tensor {
         Ok(Self { shape, values })
     }
 
-    pub fn shape(&self) -> &[usize] {
+    pub fn matches_shape(&self, expected: &[usize]) -> bool {\n        self.shape.len() == expected.len()\n            && self.shape.iter().zip(expected).all(|(actual, wanted)| *wanted == 0 || actual == wanted)\n    }\n\n    pub fn shape(&self) -> &[usize] {
         &self.shape
     }
 
@@ -174,7 +174,7 @@ mod tests {
     #[test]
     fn onnx_and_litert_tensor_shapes_match_the_control_branch() {
         assert_eq!(contract_for(ModelId::FaceParsingBisenet).input_shape, [1, 3, 512, 512]);
-        assert_eq!(contract_for(ModelId::FaceParsingBisenet).output_shape, [1, 19, 512, 512]);
+        assert_eq!(contract_for(ModelId::FaceParsingBisenet).output_shape, [1, 19, 0, 0]);
         assert_eq!(contract_for(ModelId::AbpnSmoothing).input_shape, [1, 512, 512, 3]);
         assert_eq!(contract_for(ModelId::AbpnBlemish).output_shape, [1, 768, 768, 1]);
     }
@@ -191,6 +191,6 @@ mod tests {
     fn tensor_accepts_valid_shape() {
         let tensor = Tensor::new(vec![1, 2, 2], vec![0.0; 4]).unwrap();
         assert_eq!(tensor.shape(), [1, 2, 2]);
-        assert_eq!(tensor.values().len(), 4);
+        assert_eq!(tensor.values().len(), 4);\n        assert!(tensor.matches_shape(&[1, 2, 0]));\n        assert!(!tensor.matches_shape(&[1, 3, 0]));
     }
 }
