@@ -9,7 +9,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-
 PRESET_NAMES = {
     "fuji_classic": "Fuji Classic",
     "kodak_portra": "Kodak Portrait",
