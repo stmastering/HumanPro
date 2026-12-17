@@ -3,6 +3,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import os
+import shutil
 import sys
 import urllib.request
 from pathlib import Path
@@ -105,14 +106,26 @@ def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
     except KeyError as exc:
         raise ValueError(f"Unknown model asset: {asset_id}") from exc
 
-    bundled = _bundled_asset(asset)
-    if bundled is not None:
-        return bundled
-
     model_dir.mkdir(parents=True, exist_ok=True)
     destination = model_dir / str(asset["filename"])
     if _is_valid(destination, asset):
         return destination
+
+    # MediaPipe may fail to mmap/read data files from PyInstaller's _internal
+    # directory on some Windows installations. Stage verified bundled assets
+    # in the writable per-user cache and always pass that stable path to runtimes.
+    bundled = _bundled_asset(asset)
+    if bundled is not None:
+        staged = destination.with_suffix(destination.suffix + ".bundled")
+        staged.unlink(missing_ok=True)
+        try:
+            shutil.copyfile(bundled, staged)
+            if not _is_valid(staged, asset):
+                raise ValueError(f"Bundled model copy failed verification: {asset_id}")
+            staged.replace(destination)
+            return destination
+        finally:
+            staged.unlink(missing_ok=True)
     destination.unlink(missing_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".part")
     compressed = temporary.with_suffix(temporary.suffix + ".gz")
