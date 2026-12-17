@@ -294,11 +294,12 @@ class BatchWorker(QThread):
     photo_progress = Signal(str, int, str)
     finished_ok = Signal(int, int, str)
 
-    def __init__(self, files: list[Path], output_dir: Path, strengths: dict[str, int]) -> None:
+    def __init__(self, files: list[Path], output_dir: Path, strengths: dict[str, int], preset_id: str | None = None) -> None:
         super().__init__()
         self.files = files
         self.output_dir = output_dir
         self.strengths = strengths
+        self.preset_id = preset_id
         self._cancel_requested = False
 
     def cancel(self) -> None:
@@ -343,6 +344,9 @@ class BatchWorker(QThread):
                             f"Ретушь лица {done}/{count}",
                         ),
                     )
+                    if self.preset_id:
+                        self.photo_progress.emit(str(source_path), 94, "Цветокоррекция AgX")
+                        result = apply_agx_preset(result, self.preset_id)
                     destination = self.output_dir / f"{source_path.stem}_AP.jpg"
                     extension = destination.suffix.lower() or ".jpg"
                     success, encoded_output = cv2.imencode(
@@ -1116,7 +1120,8 @@ class HumanProWindow(QMainWindow):
         if self.image_path is not None:
             self.photo_strengths[str(self.image_path.resolve())] = self.strength.value()
         self.worker = BatchWorker(
-            self.batch_files.copy(), self.output_dir, dict(self.photo_strengths)
+            self.batch_files.copy(), self.output_dir, dict(self.photo_strengths),
+            self.preset_combo.currentData(),
         )
         self.export_progress.setRange(0, 1000)
         self.export_progress.setValue(0)
@@ -1167,6 +1172,7 @@ class HumanProWindow(QMainWindow):
         ):
             button.setEnabled(not busy)
         self.queue.setEnabled(not busy)
+        self.preset_combo.setEnabled(not busy and self.original is not None)
         self.run_button.setEnabled(
             not busy and bool(self.batch_files) and self.output_dir is not None
         )
