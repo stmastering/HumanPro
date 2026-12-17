@@ -11,6 +11,7 @@ from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixma
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from humanpro.abpn import get_abpn_engine
+from humanpro.agx_bridge import apply_preset as apply_agx_preset
 from humanpro.batch_grid import (
     CELL_SIZE,
     THUMBNAIL_ROLE,
@@ -413,6 +415,7 @@ class ExportWorker(QThread):
         strength: int,
         body_operations: list[dict[str, object]],
         lock_background: bool,
+        preset_id: str | None = None,
     ) -> None:
         super().__init__()
         self.image = image
@@ -420,6 +423,7 @@ class ExportWorker(QThread):
         self.strength = strength
         self.body_operations = body_operations
         self.lock_background = lock_background
+        self.preset_id = preset_id
 
     def run(self) -> None:
         masker = None
@@ -444,7 +448,10 @@ class ExportWorker(QThread):
                     result, person_mask, self.body_operations,
                     lock_background=self.lock_background,
                 )
-            self.progress.emit(92, "Сохранение файла")
+            if self.preset_id:
+                self.progress.emit(90, "Применение цветового пресета AgX")
+                result = apply_agx_preset(result, self.preset_id)
+            self.progress.emit(95, "Сохранение файла")
             extension = self.destination.suffix.lower() or ".jpg"
             params = [cv2.IMWRITE_JPEG_QUALITY, 95] if extension in (".jpg", ".jpeg") else []
             success, encoded_output = cv2.imencode(extension, result, params)
@@ -605,6 +612,16 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.setEnabled(False)
         self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
         self.ai_toggle.toggled.connect(self._toggle_ai)
+        self.preset_combo = QComboBox()
+        self.preset_combo.addItem("Без пресета", None)
+        self.preset_combo.addItem("Fuji Classic", "fuji_classic")
+        self.preset_combo.addItem("Kodak Portrait", "kodak_portra")
+        self.preset_combo.addItem("Monochrome", "monochrome")
+        self.preset_combo.addItem("Cinematic", "cinematic")
+        self.preset_combo.addItem("Wedding", "wedding")
+        self.preset_combo.setToolTip("Цветовой движок AgX • пресеты HumanPro")
+        self.preset_combo.setEnabled(False)
+        self.preset_combo.currentIndexChanged.connect(self.render)
 
         self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
@@ -637,6 +654,8 @@ class HumanProWindow(QMainWindow):
         top.addWidget(self.open_button)
         top.addStretch(1)
         top.addWidget(self.ai_toggle)
+        top.addWidget(QLabel("Цвет"))
+        top.addWidget(self.preset_combo)
         top.addWidget(QLabel("Степень ретуши"))
         top.addWidget(self.strength, 1)
         top.addWidget(self.compare_button)
@@ -804,6 +823,7 @@ class HumanProWindow(QMainWindow):
         self.original = None
         self.preview_original = None
         self.preview_result = None
+        self.preset_combo.setEnabled(False)
         self.preview_mask = None
         self.preview_boxes = []
         self.preview_person_mask = None
@@ -1291,6 +1311,13 @@ class HumanProWindow(QMainWindow):
                 self.preview_result, self.preview_person_mask, self.body_operations,
                 lock_background=self.lock_background.isChecked(),
             )
+        self.preset_combo.setEnabled(True)
+        preset_id = self.preset_combo.currentData()
+        if preset_id:
+            try:
+                self.preview_result = apply_agx_preset(self.preview_result, preset_id)
+            except (OSError, RuntimeError, ValueError) as exc:
+                self.status.setText(f"Цветовой движок AgX: {exc}")
         self._show(self.preview_original if self.show_original else self.preview_result)
         if not np.any(self.preview_mask):
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
@@ -1347,6 +1374,7 @@ class HumanProWindow(QMainWindow):
             self.strength.value(),
             [dict(operation) for operation in self.body_operations],
             self.lock_background.isChecked(),
+            self.preset_combo.currentData(),
         )
         self.export_progress.setValue(0)
         self.export_progress.setFormat("%p% • подготовка")
@@ -1369,6 +1397,7 @@ class HumanProWindow(QMainWindow):
         self.open_button.setEnabled(True)
         self.queue.setEnabled(True)
         self.export_button.setEnabled(self.original is not None)
+        self.preset_combo.setEnabled(self.original is not None)
         self.strength.setEnabled(True)
         self.ai_toggle.setEnabled(True)
         self._update_run_state()
