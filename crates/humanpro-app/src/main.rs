@@ -60,10 +60,14 @@ impl HumanProApp {
     }
 
     fn add_to_queue(&mut self, path: PathBuf) {
-        if !self.queue.contains(&path) {
-            self.queue.push(path);
-        }
-        self.selected_queue_index = self.queue.iter().position(|item| item == &path);
+        let index = match self.queue.iter().position(|item| item == &path) {
+            Some(index) => index,
+            None => {
+                self.queue.push(path);
+                self.queue.len() - 1
+            }
+        };
+        self.selected_queue_index = Some(index);
     }
 
     fn load_photo(&mut self, path: PathBuf, ctx: &egui::Context) {
