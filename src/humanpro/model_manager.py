@@ -61,9 +61,26 @@ def sha256_file(path: Path) -> str:
 
 
 def _bundled_asset(asset: dict[str, object]) -> Path | None:
-    root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
-    candidate = root / "models" / str(asset["filename"])
-    return candidate if _is_valid(candidate, asset) else None
+    """Find a verified model in PyInstaller one-folder or development layouts."""
+    roots: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        roots.append(Path(meipass))
+    executable_dir = Path(sys.executable).resolve().parent
+    roots.extend((
+        executable_dir / "_internal",
+        executable_dir,
+        Path(__file__).resolve().parents[2],
+    ))
+    seen: set[Path] = set()
+    for root in roots:
+        candidate = root / "models" / str(asset["filename"])
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        if _is_valid(candidate, asset):
+            return candidate
+    return None
 
 
 def asset_path(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
@@ -84,18 +101,21 @@ def _expected_sha256(asset: dict[str, object], cache_dir: Path | None = None) ->
 
 
 def _is_valid(path: Path, asset: dict[str, object]) -> bool:
-    if not path.is_file() or path.stat().st_size > int(asset["max_bytes"]):
-        return False
-    with path.open("rb") as stream:
-        signature = stream.read(12)
-    expected_signature = bytes(asset["signature"])
-    # TFLite/.task assets additionally carry a format marker near the beginning.
-    signature_ok = not expected_signature or 0 <= signature.find(expected_signature) <= 8
+    """Validate existence, size, format marker and pinned digest without leaking I/O errors."""
     try:
+        if not path.is_file() or path.stat().st_size > int(asset["max_bytes"]):
+            return False
+        with path.open("rb") as stream:
+            signature = stream.read(12)
+        expected_signature = bytes(asset["signature"])
+        # TFLite/.task assets additionally carry a format marker near the beginning.
+        signature_ok = not expected_signature or 0 <= signature.find(expected_signature) <= 8
         expected = _expected_sha256(asset, path.parent)
-    except (OSError, UnicodeError, ValueError, IndexError):
+        return signature_ok and sha256_file(path) == expected
+    except (OSError, UnicodeError, ValueError, IndexError, KeyError, TypeError):
+        # A missing or inaccessible bundled file must fall back to the writable
+        # per-user cache instead of aborting application startup.
         return False
-    return signature_ok and sha256_file(path) == expected
 
 
 def download_asset(asset_id: str, model_dir: Path = MODEL_DIR) -> Path:
