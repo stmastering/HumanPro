@@ -92,4 +92,4 @@ def test_explicit_model_directory_is_used_without_fallback(tmp_path: Path) -> No
     assert asset_path("face_landmarker", tmp_path) == expected
     with pytest.raises(FileNotFoundError, match="face_landmarker.task"):
         download_asset("face_landmarker", tmp_path)
-    assert not tmp_path.exists()
+    assert list(tmp_path.iterdir()) == []
