@@ -6,7 +6,7 @@
 use image::RgbaImage;
 use rayon::prelude::*;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct EditSettings {
     /// Exposure compensation in EV.
     pub exposure_ev: f32,
@@ -14,16 +14,6 @@ pub struct EditSettings {
     pub contrast: f32,
     /// Saturation multiplier offset; 0 is neutral.
     pub saturation: f32,
-}
-
-impl Default for EditSettings {
-    fn default() -> Self {
-        Self {
-            exposure_ev: 0.0,
-            contrast: 0.0,
-            saturation: 0.0,
-        }
-    }
 }
 
 /// Render an RGBA8 image from immutable source pixels.
@@ -70,7 +60,11 @@ pub fn process_rgba8(source: &RgbaImage, settings: EditSettings) -> RgbaImage {
 }
 
 fn finite_or(value: f32, fallback: f32) -> f32 {
-    if value.is_finite() { value } else { fallback }
+    if value.is_finite() {
+        value
+    } else {
+        fallback
+    }
 }
 
 fn srgb_to_linear(value: f32) -> f32 {
@@ -82,12 +76,12 @@ fn srgb_to_linear(value: f32) -> f32 {
 }
 
 fn linear_to_srgb(value: f32) -> f32 {
-    if value <= 0.0031308 {
+    let encoded = if value <= 0.0031308 {
         12.92 * value
     } else {
         1.055 * value.powf(1.0 / 2.4) - 0.055
-    }
-    .clamp(0.0, 1.0)
+    };
+    encoded.clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -105,32 +99,53 @@ mod tests {
     #[test]
     fn exposure_increases_mid_tone_values() {
         let source = RgbaImage::from_pixel(2, 2, image::Rgba([96, 96, 96, 255]));
-        let result = process_rgba8(&source, EditSettings { exposure_ev: 1.0, ..Default::default() });
+        let result = process_rgba8(
+            &source,
+            EditSettings {
+                exposure_ev: 1.0,
+                ..Default::default()
+            },
+        );
         assert!(result.get_pixel(0, 0)[0] > source.get_pixel(0, 0)[0]);
     }
 
     #[test]
     fn alpha_channel_is_preserved() {
         let source = RgbaImage::from_pixel(2, 2, image::Rgba([100, 120, 140, 73]));
-        let result = process_rgba8(&source, EditSettings { exposure_ev: 0.5, ..Default::default() });
+        let result = process_rgba8(
+            &source,
+            EditSettings {
+                exposure_ev: 0.5,
+                ..Default::default()
+            },
+        );
         assert!(result.pixels().all(|pixel| pixel[3] == 73));
     }
 
     #[test]
     fn dimensions_are_preserved() {
         let source = RgbaImage::new(37, 19);
-        let result = process_rgba8(&source, EditSettings { contrast: 0.3, ..Default::default() });
+        let result = process_rgba8(
+            &source,
+            EditSettings {
+                contrast: 0.3,
+                ..Default::default()
+            },
+        );
         assert_eq!(result.dimensions(), (37, 19));
     }
 
     #[test]
     fn non_finite_parameters_fall_back_to_neutral() {
         let source = RgbaImage::from_pixel(1, 1, image::Rgba([80, 110, 150, 255]));
-        let result = process_rgba8(&source, EditSettings {
-            exposure_ev: f32::NAN,
-            contrast: f32::INFINITY,
-            saturation: f32::NEG_INFINITY,
-        });
+        let result = process_rgba8(
+            &source,
+            EditSettings {
+                exposure_ev: f32::NAN,
+                contrast: f32::INFINITY,
+                saturation: f32::NEG_INFINITY,
+            },
+        );
         assert_eq!(result, source);
     }
 }

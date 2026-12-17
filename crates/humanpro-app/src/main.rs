@@ -27,9 +27,14 @@ impl Default for HumanProApp {
 impl HumanProApp {
     fn open_photo(&mut self, ctx: &egui::Context) {
         let selected = rfd::FileDialog::new()
-            .add_filter("Raster images", &["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp"])
+            .add_filter(
+                "Raster images",
+                &["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp"],
+            )
             .pick_file();
-        let Some(path) = selected else { return };
+        let Some(path) = selected else {
+            return;
+        };
 
         match image::open(&path) {
             Ok(image) => {
@@ -59,8 +64,12 @@ impl HumanProApp {
     }
 
     fn export_photo(&mut self) {
-        let Some(source) = self.source.as_ref() else { return };
-        let default_name = self.source_path.as_ref()
+        let Some(source) = self.source.as_ref() else {
+            return;
+        };
+        let default_name = self
+            .source_path
+            .as_ref()
             .and_then(|path| path.file_stem())
             .and_then(|name| name.to_str())
             .map(|name| format!("{name}-humanpro.png"))
@@ -71,7 +80,9 @@ impl HumanProApp {
             .add_filter("PNG image", &["png"])
             .add_filter("JPEG image", &["jpg", "jpeg"])
             .save_file();
-        let Some(path) = selected else { return };
+        let Some(path) = selected else {
+            return;
+        };
 
         let rendered = process_rgba8(source, self.settings);
         match image::DynamicImage::ImageRgba8(rendered).save(&path) {
@@ -92,10 +103,16 @@ impl eframe::App for HumanProApp {
                 if ui.button("Open photo").clicked() {
                     self.open_photo(ctx);
                 }
-                if ui.add_enabled(self.source.is_some(), egui::Button::new("Export")).clicked() {
+                if ui
+                    .add_enabled(self.source.is_some(), egui::Button::new("Export"))
+                    .clicked()
+                {
                     self.export_photo();
                 }
-                if ui.add_enabled(self.source.is_some(), egui::Button::new("Reset")).clicked() {
+                if ui
+                    .add_enabled(self.source.is_some(), egui::Button::new("Reset"))
+                    .clicked()
+                {
                     self.settings = EditSettings::default();
                     render_changed = true;
                 }
@@ -111,13 +128,22 @@ impl eframe::App for HumanProApp {
                 ui.heading("Basic adjustments");
                 ui.add_space(8.0);
                 ui.label("Exposure");
-                render_changed |= ui.add(egui::Slider::new(&mut self.settings.exposure_ev, -4.0..=4.0).suffix(" EV")).changed();
+                render_changed |= ui
+                    .add(
+                        egui::Slider::new(&mut self.settings.exposure_ev, -4.0..=4.0)
+                            .suffix(" EV"),
+                    )
+                    .changed();
                 ui.add_space(8.0);
                 ui.label("Contrast");
-                render_changed |= ui.add(egui::Slider::new(&mut self.settings.contrast, -1.0..=1.0)).changed();
+                render_changed |= ui
+                    .add(egui::Slider::new(&mut self.settings.contrast, -1.0..=1.0))
+                    .changed();
                 ui.add_space(8.0);
                 ui.label("Saturation");
-                render_changed |= ui.add(egui::Slider::new(&mut self.settings.saturation, -1.0..=1.0)).changed();
+                render_changed |= ui
+                    .add(egui::Slider::new(&mut self.settings.saturation, -1.0..=1.0))
+                    .changed();
                 ui.add_space(16.0);
                 ui.label("Edits are re-rendered from the original image.");
             });
@@ -130,7 +156,9 @@ impl eframe::App for HumanProApp {
             if let Some(texture) = self.preview.as_ref() {
                 let available = ui.available_size();
                 let image_size = texture.size_vec2();
-                let scale = (available.x / image_size.x).min(available.y / image_size.y).min(1.0);
+                let scale = (available.x / image_size.x)
+                    .min(available.y / image_size.y)
+                    .min(1.0);
                 let display_size = image_size * scale.max(0.01);
                 ui.centered_and_justified(|ui| {
                     ui.image((texture.id(), display_size));
