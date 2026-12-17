@@ -6,7 +6,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -476,6 +476,53 @@ def _application_icon() -> QIcon:
     return QIcon()
 
 
+def _action_icon(kind: str) -> QIcon:
+    """Create matching white/orange outline icons for the main toolbar."""
+    pixmap = QPixmap(64, 64)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    orange = QPen(QColor("#e8792e"), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    white = QPen(QColor("#f0f0f0"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    if kind == "open":
+        painter.setPen(orange)
+        painter.drawLine(8, 19, 26, 19); painter.drawLine(26, 19, 32, 26)
+        painter.drawLine(32, 26, 56, 26); painter.drawLine(8, 19, 8, 48)
+        painter.drawLine(8, 48, 56, 48); painter.drawLine(56, 26, 51, 48)
+        painter.setPen(white); painter.drawLine(8, 19, 14, 11); painter.drawLine(14, 11, 28, 11)
+    elif kind == "sliders":
+        painter.setPen(white)
+        for y in (16, 32, 48): painter.drawLine(9, y, 55, y)
+        painter.setPen(orange); painter.setBrush(QColor("#252525"))
+        for x, y in ((25, 16), (43, 32), (19, 48)): painter.drawEllipse(x - 5, y - 5, 10, 10)
+    elif kind == "compare":
+        painter.setPen(orange); painter.drawRoundedRect(7, 11, 50, 42, 5, 5)
+        painter.drawLine(32, 12, 32, 52)
+        painter.setPen(white)
+        for y in (23, 31): painter.drawLine(14, y, 25, y); painter.drawLine(39, y, 50, y)
+    elif kind == "export":
+        painter.setPen(orange); painter.drawLine(32, 8, 32, 38)
+        painter.drawLine(21, 27, 32, 38); painter.drawLine(32, 38, 43, 27)
+        painter.setPen(white); painter.drawLine(12, 43, 12, 54)
+        painter.drawLine(12, 54, 52, 54); painter.drawLine(52, 54, 52, 43)
+    elif kind == "all":
+        painter.setPen(white); painter.drawRoundedRect(8, 8, 39, 39, 4, 4)
+        painter.setPen(orange); painter.drawRoundedRect(17, 17, 39, 39, 4, 4)
+        painter.drawLine(27, 36, 46, 36); painter.drawLine(36, 27, 36, 45)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def _icon_label(kind: str, tooltip: str) -> QLabel:
+    label = QLabel()
+    label.setPixmap(_action_icon(kind).pixmap(32, 32))
+    label.setFixedSize(36, 40)
+    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    label.setToolTip(tooltip)
+    return label
+
+
 class HumanProWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -517,8 +564,8 @@ class HumanProWindow(QMainWindow):
             QLabel { color: #d7d7d7; }
             QPushButton {
                 background: #383838; color: #eeeeee; border: 1px solid #4a4a4a;
-                border-radius: 10px; padding: 9px 16px; min-height: 20px;
-                font-size: 13px; font-weight: 600;
+                border-radius: 10px; padding: 6px 11px; min-height: 42px;
+                font-size: 13px; font-weight: 600; text-align: left;
             }
             QPushButton:hover {
                 background: #484848; border-color: #666666;
@@ -596,23 +643,31 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
         self.ai_toggle.toggled.connect(self._toggle_ai)
 
-        self.open_button = QPushButton("Открыть фото")
+        self.open_button = QPushButton("Open Photo")
+        self.open_button.setIcon(_action_icon("open"))
+        self.open_button.setIconSize(QSize(32, 32))
         self.open_button.clicked.connect(self.open_image)
-        self.compare_button = QPushButton("До / После")
+        self.compare_button = QPushButton("Before / After")
+        self.compare_button.setIcon(_action_icon("compare"))
+        self.compare_button.setIconSize(QSize(32, 32))
         self.compare_button.clicked.connect(self.toggle_compare)
         self.compare_button.setCheckable(True)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
-        self.export_button = QPushButton("Экспорт одного фото")
+        self.export_button = QPushButton("Export Photo")
+        self.export_button.setIcon(_action_icon("export"))
+        self.export_button.setIconSize(QSize(32, 32))
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
-        self.run_button = QPushButton("Экспорт всех фото")
+        self.run_button = QPushButton("Export All")
+        self.run_button.setIcon(_action_icon("all"))
+        self.run_button.setIconSize(QSize(32, 32))
         self.run_button.clicked.connect(self.run_batch)
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
         top.setContentsMargins(2, 4, 2, 8)
-        top.setSpacing(10)
+        top.setSpacing(8)
         self.brand_label = QPushButton(
             '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
             '<span style="color:#e8792e;font-size:23px;font-weight:800;">Portraits</span>'
@@ -629,7 +684,11 @@ class HumanProWindow(QMainWindow):
         top.addWidget(self.open_button)
         top.addStretch(1)
         top.addWidget(self.ai_toggle)
-        top.addWidget(QLabel("Степень ретуши"))
+        top.addWidget(_icon_label("sliders", "Retouch Level"))
+        retouch_label = QLabel("Retouch Level")
+        retouch_label.setToolTip("Retouch Level")
+        retouch_label.setStyleSheet("font-size:13px;font-weight:600;color:#f0f0f0;")
+        top.addWidget(retouch_label)
         top.addWidget(self.strength, 1)
         top.addWidget(self.compare_button)
         top.addWidget(self.export_button)
