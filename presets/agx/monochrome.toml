@@ -1,7 +1,7 @@
 [metadata]
 name = "Monochrome"
-version = "1.0.0"
-author = "HumanPro"
+version = "2.0.0"
+author = "AgX reference look adapted by HumanPro"
 
 [tone]
 contrast = 18.0
@@ -9,3 +9,12 @@ highlights = -15.0
 shadows = 8.0
 whites = 4.0
 blacks = -16.0
+
+[grain]
+type = "silver"
+amount = 15.0
+size = 35.0
+seed = 42
+
+[lut]
+path = "luts/faded_bw.cube"
