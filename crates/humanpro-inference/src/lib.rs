@@ -29,7 +29,8 @@ pub enum TensorLayout {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// A zero in a declared shape is a wildcard for a runtime-determined dimension.\npub struct ModelContract {
+/// A zero in a declared shape is a wildcard for a runtime-determined dimension.
+pub struct ModelContract {
     pub id: ModelId,
     pub asset_name: &'static str,
     pub sha256: &'static str,
@@ -137,7 +138,12 @@ impl Tensor {
         Ok(Self { shape, values })
     }
 
-    pub fn matches_shape(&self, expected: &[usize]) -> bool {\n        self.shape.len() == expected.len()\n            && self.shape.iter().zip(expected).all(|(actual, wanted)| *wanted == 0 || actual == wanted)\n    }\n\n    pub fn shape(&self) -> &[usize] {
+    pub fn matches_shape(&self, expected: &[usize]) -> bool {
+        self.shape.len() == expected.len()
+            && self.shape.iter().zip(expected).all(|(actual, wanted)| *wanted == 0 || actual == wanted)
+    }
+
+    pub fn shape(&self) -> &[usize] {
         &self.shape
     }
 
@@ -191,6 +197,8 @@ mod tests {
     fn tensor_accepts_valid_shape() {
         let tensor = Tensor::new(vec![1, 2, 2], vec![0.0; 4]).unwrap();
         assert_eq!(tensor.shape(), [1, 2, 2]);
-        assert_eq!(tensor.values().len(), 4);\n        assert!(tensor.matches_shape(&[1, 2, 0]));\n        assert!(!tensor.matches_shape(&[1, 3, 0]));
+        assert_eq!(tensor.values().len(), 4);
+        assert!(tensor.matches_shape(&[1, 2, 0]));
+        assert!(!tensor.matches_shape(&[1, 3, 0]));
     }
 }
