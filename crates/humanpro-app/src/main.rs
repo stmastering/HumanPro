@@ -173,13 +173,11 @@ impl eframe::App for HumanProApp {
                     ui.add_space(8.0);
                     ui.separator();
 
-                    let mut ai_enabled = false;
                     ui.add_enabled(
                         false,
                         egui::Button::new(egui::RichText::new("AI +").strong()),
                     )
                     .on_hover_text("AI-ретушь будет включена после переноса моделей и проверки качества.");
-                    let _ = &mut ai_enabled;
 
                     ui.label("Степень ретуши");
                     let mut strength = 80.0_f32;
