@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QHBoxLayout,
+    QGroupBox,
     QLabel,
     QListWidgetItem,
     QMainWindow,
@@ -516,6 +517,8 @@ class HumanProWindow(QMainWindow):
         self.preview_person_mask: np.ndarray | None = None
         self.preview_smooth: np.ndarray | None = None
         self.preview_ai: np.ndarray | None = None
+        self.ai_requested = False
+        self.ai_enabled_paths: set[str] = set()
         self.ai_worker: ABPNPreviewWorker | None = None
         self.pending_ai_generation: int | None = None
         self.preview_cache: dict[str, tuple[np.ndarray, np.ndarray | None, np.ndarray | None, list]] = {}
@@ -611,12 +614,14 @@ class HumanProWindow(QMainWindow):
         self.strength.setRange(0, 100)
         self.strength.setValue(80)
         self.strength.valueChanged.connect(self._strength_changed)
-        self.ai_toggle = QPushButton("AI +")
-        self.ai_toggle.setCheckable(True)
-        self.ai_toggle.setChecked(True)
+        self.ai_toggle = QPushButton("Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
-        self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
-        self.ai_toggle.toggled.connect(self._toggle_ai)
+        self.ai_toggle.setToolTip("Запустить нейросетевую ретушь только по нажатию")
+        self.ai_toggle.clicked.connect(lambda: self._toggle_ai(True))
+        self.lut_strength = QSlider(Qt.Orientation.Horizontal)
+        self.lut_strength.setRange(0, 100)
+        self.lut_strength.setValue(100)
+        self.lut_strength.valueChanged.connect(self._schedule_render)
         self.preset_combo = QComboBox()
         self.preset_combo.addItem("Без LUT", None)
         self._reload_lut_presets()
@@ -656,27 +661,39 @@ class HumanProWindow(QMainWindow):
         top.addWidget(self.brand_label)
         top.addWidget(self.open_button)
         top.addStretch(1)
-        top.addWidget(self.ai_toggle)
-        top.addWidget(QLabel("Цвет"))
-        top.addWidget(self.preset_combo)
-        top.addWidget(self.add_lut_button)
-        top.addWidget(QLabel("Степень ретуши"))
-        top.addWidget(self.strength, 1)
-        top.addWidget(self.compare_button)
         top.addWidget(self.export_button)
+        top.addWidget(self.run_button)
 
-        # Keep the editing canvas full-width. Advanced Body Reshape controls
-        # remain disabled/hidden until that feature is ready for release.
+        retouch_group = QGroupBox("Ретушь")
+        retouch_layout = QVBoxLayout(retouch_group)
+        retouch_layout.addWidget(self.ai_toggle)
+        retouch_layout.addWidget(QLabel("Степень ретуши"))
+        retouch_layout.addWidget(self.strength)
+        retouch_layout.addWidget(self.compare_button)
+        color_group = QGroupBox("Цвет")
+        color_layout = QVBoxLayout(color_group)
+        color_layout.addWidget(QLabel("Цветовой LUT"))
+        color_layout.addWidget(self.preset_combo)
+        color_layout.addWidget(QLabel("Сила LUT"))
+        color_layout.addWidget(self.lut_strength)
+        color_layout.addWidget(self.add_lut_button)
+        self.edit_panel = QWidget()
+        self.edit_panel.setFixedWidth(270)
+        edit_layout = QVBoxLayout(self.edit_panel)
+        edit_layout.setContentsMargins(8, 0, 0, 0)
+        edit_layout.addWidget(retouch_group)
+        edit_layout.addWidget(color_group)
+        edit_layout.addStretch(1)
+
         for control in (
             self.body_toggle, self.body_strength, self.lock_background,
             self.body_undo_button, self.body_clear_button,
         ):
             control.hide()
 
-        top.addWidget(self.run_button)
-
         center = QHBoxLayout()
         center.addWidget(self.preview_frame, 1)
+        center.addWidget(self.edit_panel)
 
         layout = QVBoxLayout()
         layout.addLayout(top)
@@ -841,10 +858,9 @@ class HumanProWindow(QMainWindow):
         self.preview.offset = QPointF(0.0, 0.0)
         self.preview.processed_border = False
         self.preview.set_image(QPixmap())
-        self.ai_toggle.blockSignals(True)
-        self.ai_toggle.setChecked(True)
+        self.ai_requested = False
+        self.ai_toggle.setText("Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
-        self.ai_toggle.blockSignals(False)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
         self.export_button.setEnabled(False)
@@ -961,7 +977,8 @@ class HumanProWindow(QMainWindow):
         self.strength.blockSignals(True)
         self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 80))
         self.strength.blockSignals(False)
-        self.ai_toggle.setChecked(True)
+        self.ai_requested = False
+        self.ai_toggle.setText("Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
         self.show_mask = False
         self.compare_button.setChecked(True)
@@ -983,17 +1000,13 @@ class HumanProWindow(QMainWindow):
                 str(path), 100 if ai_result is not None else -1,
                 "Готово" if ai_result is not None else "",
             )
+            self.ai_requested = self.preview_ai is not None
             self.ai_toggle.setEnabled(bool(np.any(self.preview_mask)))
+            self.ai_toggle.setText("AI-ретушь готова" if self.ai_requested else "Запустить AI-ретушь")
             self.body_toggle.setEnabled(self.preview_person_mask is not None)
-            self.compare_button.setEnabled(self.preview_ai is not None)
-            if self.preview_ai is not None:
-                self.render()
-                self.status.setText(f"AI-ретушь восстановлена • {path.name}")
-            elif np.any(self.preview_mask):
-                self.status.setText(f"Продолжаем AI-ретушь • {path.name}")
-                self._toggle_ai(True)
-            else:
-                self.status.setText(f"Лицо не обнаружено • {path.name}")
+            self.compare_button.setEnabled(True)
+            self.render()
+            self.status.setText(f"Обработка готова • {path.name}")
             return
 
         self.status.setText(
@@ -1034,14 +1047,14 @@ class HumanProWindow(QMainWindow):
         self.preview_person_mask = None
         self._cache_preview_state()
         self.ai_toggle.setEnabled(bool(np.any(mask)))
+        self.ai_toggle.setText("Запустить AI-ретушь")
         self.body_toggle.setEnabled(False)
         self.compare_button.setEnabled(True)
+        self.render()
         if np.any(mask):
-            self.ai_toggle.setChecked(True)
-            self._toggle_ai(True)
-            self.status.setText("AI-ретушь запускается…")
+            self.status.setText("Лицо найдено • AI-ретушь можно запустить кнопкой")
         else:
-            self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
+            self.status.setText("Лицо не обнаружено • LUT доступен независимо от ретуши")
 
     def _body_mask_ready(self, generation: int, person_mask: np.ndarray) -> None:
         if generation != self.preview_generation:
@@ -1208,16 +1221,17 @@ class HumanProWindow(QMainWindow):
             return
         super().keyPressEvent(event)
 
-    def _toggle_ai(self, enabled: bool) -> None:
-        if not enabled:
-            self.ai_toggle.blockSignals(True)
-            self.ai_toggle.setChecked(True)
-            self.ai_toggle.blockSignals(False)
-            self.render()
-            return
+    def _toggle_ai(self, enabled: bool = True) -> None:
         if self.preview_original is None or self.preview_mask is None:
-            self.status.setText("Сначала дождитесь анализа фотографии.")
+            self.status.setText("Дождитесь анализа фотографии.")
             return
+        if not self.preview_boxes or not np.any(self.preview_mask):
+            self.status.setText("Лицо не обнаружено • LUT можно применять без AI-ретуши")
+            return
+        self.ai_requested = True
+        if self.image_path is not None:
+            self.ai_enabled_paths.add(str(self.image_path.resolve()))
+        self.ai_toggle.setEnabled(False)
         if self.ai_worker is not None and self.ai_worker.isRunning():
             if self.ai_worker.generation != self.preview_generation:
                 self.pending_ai_generation = self.preview_generation
@@ -1262,6 +1276,9 @@ class HumanProWindow(QMainWindow):
         if generation != self.preview_generation:
             return
         self.preview_ai = result
+        self.ai_requested = True
+        self.ai_toggle.setEnabled(True)
+        self.ai_toggle.setText("AI-ретушь готова")
         if self.image_path is not None:
             self.queue.set_photo_progress(str(self.image_path), 100, "Готово")
         self._cache_preview_state()
@@ -1283,11 +1300,9 @@ class HumanProWindow(QMainWindow):
 
     def _ai_preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
-            # AI mode is mandatory; keep the control enabled and checked even
-            # when inference fails so the UI never suggests a blur fallback.
-            self.ai_toggle.blockSignals(True)
-            self.ai_toggle.setChecked(True)
-            self.ai_toggle.blockSignals(False)
+            self.ai_requested = False
+            self.ai_toggle.setEnabled(bool(self.preview_boxes))
+            self.ai_toggle.setText("Повторить AI-ретушь")
             if self.image_path is not None:
                 self.queue.set_photo_progress(str(self.image_path), -1, message)
             self.preview.processed_border = False
@@ -1336,12 +1351,12 @@ class HumanProWindow(QMainWindow):
     def render(self, *_: object) -> None:
         if self.preview_original is None:
             return
-        if self.preview_mask is None or self.preview_ai is None:
-            return
-        self.preview_result = blend_masked_preview(
-            self.preview_original, self.preview_ai, self.preview_mask,
-            self.strength.value(),
-        )
+        self.preview_result = self.preview_original.copy()
+        if self.preview_mask is not None and self.preview_ai is not None:
+            self.preview_result = blend_masked_preview(
+                self.preview_original, self.preview_ai, self.preview_mask,
+                self.strength.value(),
+            )
         if self.body_operations and self.preview_person_mask is not None:
             self.preview_result = apply_body_warp(
                 self.preview_result, self.preview_person_mask, self.body_operations,
@@ -1351,12 +1366,14 @@ class HumanProWindow(QMainWindow):
         preset_id = self.preset_combo.currentData()
         if preset_id:
             try:
-                self.preview_result = apply_color_lut(self.preview_result, preset_id)
+                self.preview_result = apply_color_lut(
+                    self.preview_result, preset_id, self.lut_strength.value()
+                )
             except (OSError, RuntimeError, ValueError) as exc:
                 self.status.setText(f"Ошибка применения LUT: {exc}")
         self._show(self.preview_original if self.show_original else self.preview_result)
-        if not np.any(self.preview_mask):
-            self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
+        if self.preview_mask is not None and not np.any(self.preview_mask):
+            self.status.setText("Лицо не обнаружено • LUT работает независимо от ретуши")
 
     def _show(self, image: np.ndarray) -> None:
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
