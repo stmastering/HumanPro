@@ -21,8 +21,8 @@ SUPPORTED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".tif", ".tiff", *RAW_SUFFIXES}
 THUMBNAIL_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 PROGRESS_ROLE = int(Qt.ItemDataRole.UserRole) + 2
 PROGRESS_STATUS_ROLE = int(Qt.ItemDataRole.UserRole) + 3
-TILE_SIZE = QSize(166, 108)
-CELL_SIZE = QSize(182, 124)
+TILE_SIZE = QSize(210, 140)
+CELL_SIZE = QSize(226, 156)
 
 
 def collect_image_paths(paths: list[Path]) -> list[Path]:
