@@ -65,3 +65,11 @@ Color looks are applied through the native 3D `.cube` engine only. The color pip
 - Use **Добавить LUT** to import a personal 3D `.cube` file. Imported files are validated and saved under the per-user HumanPro data directory.
 - Preview, single-photo export and batch export use the same LUT engine.
 - 3D LUTs are supported; 1D `.cube` LUTs are rejected with a clear error.
+
+
+## Editing interface
+
+- The top toolbar contains photo opening, single-photo export and batch export.
+- Retouch and color controls are grouped in a right-side editing panel.
+- AI face retouch starts only after the user presses **Запустить AI-ретушь**; the retouch amount is adjustable.
+- LUT intensity is independently adjustable. LUT preview and export remain available when face detection finds no face or face retouch is not run.
