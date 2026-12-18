@@ -1278,8 +1278,14 @@ class HumanProWindow(QMainWindow):
         if self.pending_preview is not None:
             self._cleanup_preview_workers()
             return
-        # AI is opt-in: never launch another inference merely because a
-        # different photo finished loading while a previous worker was active.
+        # A queued run exists only when the user explicitly pressed the
+        # AI button for the newly selected photo while the previous job ran.
+        if (
+            pending_generation == self.preview_generation
+            and self.preview_mask is not None
+            and self.preview_ai is None
+        ):
+            self._toggle_ai(True)
 
     def _ai_progress_update(self, generation: int, value: int, maximum: int) -> None:
         if generation != self.preview_generation:
