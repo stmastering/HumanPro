@@ -5,14 +5,15 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-RAW_SUFFIXES = frozenset({".cr2", ".cr3", ".nef", ".nrw"})
+RAW_SUFFIXES = frozenset({".cr2", ".cr3", ".nef", ".nrw", ".raf"})
 
 
 def decode_image(path: str | Path) -> np.ndarray:
-    """Decode JPEG/TIFF with OpenCV and Canon/Nikon RAW with LibRaw.
+    """Decode JPEG/TIFF and camera RAW files to 8-bit BGR.
 
-    Returns an 8-bit BGR image for the existing editing pipeline.
-    RAW development uses the camera white balance and sRGB output.
+    Fujifilm RAF files prefer the embedded, in-camera JPEG preview so that
+    the camera rendering, tone curve, and color profile are preserved.
+    Other RAW formats are developed by LibRaw using camera white balance.
     """
     source = Path(path)
     if source.suffix.lower() in RAW_SUFFIXES:
@@ -24,6 +25,16 @@ def decode_image(path: str | Path) -> np.ndarray:
             ) from exc
         try:
             with rawpy.imread(str(source)) as raw:
+                if source.suffix.lower() == ".raf":
+                    try:
+                        thumbnail = raw.extract_thumb()
+                    except Exception:
+                        thumbnail = None
+                    if thumbnail is not None and thumbnail.format == rawpy.ThumbFormat.JPEG:
+                        encoded = np.frombuffer(thumbnail.data, dtype=np.uint8)
+                        embedded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+                        if embedded is not None:
+                            return embedded
                 rgb = raw.postprocess(
                     output_bps=8,
                     output_color=rawpy.ColorSpace.sRGB,
