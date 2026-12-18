@@ -28,7 +28,6 @@ from PySide6.QtWidgets import (
 )
 
 from humanpro.abpn import get_abpn_engine
-from humanpro.lut_engine import apply_lut as apply_color_lut, import_lut, list_lut_groups
 from humanpro.batch_grid import (
     CELL_SIZE,
     THUMBNAIL_ROLE,
@@ -38,6 +37,8 @@ from humanpro.batch_grid import (
 )
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import blend_masked_preview
+from humanpro.lut_engine import apply_lut as apply_color_lut
+from humanpro.lut_engine import import_lut, list_lut_groups
 from humanpro.model_manager import download_asset
 from humanpro.onnx_runtime import runtime_diagnostics
 from humanpro.portrait_ai import (
@@ -1316,7 +1317,7 @@ class HumanProWindow(QMainWindow):
             for lut_id, lut_name in presets:
                 self.preset_combo.addItem(lut_name, lut_id)
         index = self.preset_combo.findData(current)
-        self.preset_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.preset_combo.setCurrentIndex(max(index, 0))
         self.preset_combo.blockSignals(False)
 
     def import_lut_dialog(self) -> None:
