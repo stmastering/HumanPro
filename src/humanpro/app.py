@@ -86,7 +86,7 @@ class ZoomableImageLabel(QLabel):
     def __init__(self) -> None:
         super().__init__("")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setMinimumSize(640, 480)
+        self.setMinimumSize(320, 240)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self.setScaledContents(False)
@@ -321,7 +321,7 @@ class ZoomableImageLabel(QLabel):
         queue_header.addWidget(self.queue_count)
         layout.addLayout(queue_header)
         layout.addWidget(self.queue)
-                self.export_progress = QProgressBar()
+        self.export_progress = QProgressBar()
         self.export_progress.setRange(0, 100)
         self.export_progress.setValue(0)
         self.export_progress.setTextVisible(True)
