@@ -748,6 +748,7 @@ class HumanProWindow(QMainWindow):
         self.export_progress.setTextVisible(True)
         self.export_progress.setFormat("Готово")
         self.export_progress.setMaximumHeight(18)
+        self.export_progress.hide()
         layout.addWidget(self.export_progress)
         root = QWidget()
         root.setLayout(layout)
@@ -1217,6 +1218,7 @@ class HumanProWindow(QMainWindow):
         self.export_progress.setRange(0, 1000)
         self.export_progress.setValue(0)
         self.export_progress.setFormat("Экспорт всех фото • %v/%m")
+        self.export_progress.show()
         self.worker.progress.connect(self._batch_progress)
         self.worker.photo_progress.connect(self._batch_photo_progress)
         self.worker.finished_ok.connect(self._batch_finished)
@@ -1253,6 +1255,7 @@ class HumanProWindow(QMainWindow):
         )
 
     def _batch_worker_finished(self) -> None:
+        self.export_progress.hide()
         self.worker = None
         self._set_busy(False)
         self._resume_current_preview()
@@ -1557,6 +1560,7 @@ class HumanProWindow(QMainWindow):
         )
         self.export_progress.setValue(0)
         self.export_progress.setFormat("%p% • подготовка")
+        self.export_progress.show()
         self.export_worker.progress.connect(self._single_export_progress)
         self.export_worker.finished_ok.connect(self._export_succeeded)
         self.export_worker.failed.connect(self._export_failed)
@@ -1568,6 +1572,7 @@ class HumanProWindow(QMainWindow):
         self.export_progress.setFormat(f"%p% • {message}")
 
     def _export_worker_finished(self) -> None:
+        self.export_progress.hide()
         self.export_worker = None
         self._finish_export_ui()
         self._resume_current_preview()
