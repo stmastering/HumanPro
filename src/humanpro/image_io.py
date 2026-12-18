@@ -11,9 +11,9 @@ RAW_SUFFIXES = frozenset({".cr2", ".cr3", ".nef", ".nrw", ".raf"})
 def decode_image(path: str | Path) -> np.ndarray:
     """Decode JPEG/TIFF and camera RAW files to 8-bit BGR.
 
-    Fujifilm RAF files prefer the embedded, in-camera JPEG preview so that
-    the camera rendering, tone curve, and color profile are preserved.
-    Other RAW formats are developed by LibRaw using camera white balance.
+    Nikon NEF/NRW and Fujifilm RAF files prefer the embedded, in-camera
+    JPEG preview so that camera Picture Controls, tone curves, and color
+    rendering are preserved. Other RAW formats are developed by LibRaw.
     """
     source = Path(path)
     if source.suffix.lower() in RAW_SUFFIXES:
@@ -25,7 +25,7 @@ def decode_image(path: str | Path) -> np.ndarray:
             ) from exc
         try:
             with rawpy.imread(str(source)) as raw:
-                if source.suffix.lower() == ".raf":
+                if source.suffix.lower() in {".nef", ".nrw", ".raf"}:
                     try:
                         thumbnail = raw.extract_thumb()
                     except Exception:
