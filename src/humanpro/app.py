@@ -1191,6 +1191,7 @@ class HumanProWindow(QMainWindow):
             return
         self.output_dir = Path(selected_dir)
         self.settings.setValue("export_directory", str(self.output_dir))
+        self.settings.sync()
         self._save_current_photo_settings()
         self._quiesce_preview_workers()
         self._set_busy(True)
@@ -1458,7 +1459,7 @@ class HumanProWindow(QMainWindow):
         try:
             lut_id = import_lut(filename)
             self._reload_lut_presets(lut_id)
-            if self.original is not None and self.preview_ai is not None:
+            if self.original is not None:
                 self.render()
             self.status.setText("LUT добавлен: " + Path(filename).name)
         except (OSError, ValueError) as exc:
