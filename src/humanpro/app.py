@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from humanpro.abpn import get_abpn_engine
-from humanpro.agx_bridge import apply_preset as apply_agx_preset
+from humanpro.lut_engine import apply_lut as apply_color_lut, import_lut, list_lut_presets
 from humanpro.batch_grid import (
     CELL_SIZE,
     THUMBNAIL_ROLE,
@@ -345,8 +345,8 @@ class BatchWorker(QThread):
                         ),
                     )
                     if self.preset_id:
-                        self.photo_progress.emit(str(source_path), 94, "Цветокоррекция AgX")
-                        result = apply_agx_preset(result, self.preset_id)
+                        self.photo_progress.emit(str(source_path), 94, "Применение LUT")
+                        result = apply_color_lut(result, self.preset_id)
                     destination = self.output_dir / f"{source_path.stem}_AP.jpg"
                     extension = destination.suffix.lower() or ".jpg"
                     success, encoded_output = cv2.imencode(
@@ -453,7 +453,7 @@ class ExportWorker(QThread):
                     lock_background=self.lock_background,
                 )
             if self.preset_id:
-                self.progress.emit(90, "Применение цветового пресета AgX")
+                self.progress.emit(90, "Применение LUT")
                 result = apply_agx_preset(result, self.preset_id)
             self.progress.emit(95, "Сохранение файла")
             extension = self.destination.suffix.lower() or ".jpg"
@@ -617,13 +617,11 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
         self.ai_toggle.toggled.connect(self._toggle_ai)
         self.preset_combo = QComboBox()
-        self.preset_combo.addItem("Без пресета", None)
-        self.preset_combo.addItem("Fuji Classic", "fuji_classic")
-        self.preset_combo.addItem("Kodak Portrait", "kodak_portra")
-        self.preset_combo.addItem("Monochrome", "monochrome")
-        self.preset_combo.addItem("Cinematic", "cinematic")
-        self.preset_combo.addItem("Wedding", "wedding")
-        self.preset_combo.setToolTip("Цветовой движок AgX • пресеты HumanPro")
+        self.preset_combo.addItem("Без LUT", None)
+        self._reload_lut_presets()
+        self.preset_combo.setToolTip("Цветовые профили .cube • только преобразование цвета")
+        self.add_lut_button = QPushButton("Добавить LUT")
+        self.add_lut_button.clicked.connect(self.import_lut_dialog)
         self.preset_combo.setEnabled(False)
         self.preset_combo.currentIndexChanged.connect(self.render)
 
@@ -660,6 +658,7 @@ class HumanProWindow(QMainWindow):
         top.addWidget(self.ai_toggle)
         top.addWidget(QLabel("Цвет"))
         top.addWidget(self.preset_combo)
+        top.addWidget(self.add_lut_button)
         top.addWidget(QLabel("Степень ретуши"))
         top.addWidget(self.strength, 1)
         top.addWidget(self.compare_button)
@@ -1303,6 +1302,30 @@ class HumanProWindow(QMainWindow):
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
 
+    def _reload_lut_presets(self, selected_id: str | None = None) -> None:
+        current = selected_id if selected_id is not None else self.preset_combo.currentData()
+        self.preset_combo.blockSignals(True)
+        self.preset_combo.clear()
+        self.preset_combo.addItem("Без LUT", None)
+        for lut_id, lut_name in list_lut_presets():
+            self.preset_combo.addItem(lut_name, lut_id)
+        index = self.preset_combo.findData(current)
+        self.preset_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.preset_combo.blockSignals(False)
+
+    def import_lut_dialog(self) -> None:
+        filename, _ = QFileDialog.getOpenFileName(self, "Добавить пользовательский LUT", "", "3D LUT (*.cube);;Все файлы (*)")
+        if not filename:
+            return
+        try:
+            lut_id = import_lut(filename)
+            self._reload_lut_presets(lut_id)
+            if self.original is not None and self.preview_ai is not None:
+                self.render()
+            self.status.setText("LUT добавлен: " + Path(filename).name)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Не удалось добавить LUT", str(exc))
+
     def render(self, *_: object) -> None:
         if self.preview_original is None:
             return
@@ -1321,9 +1344,9 @@ class HumanProWindow(QMainWindow):
         preset_id = self.preset_combo.currentData()
         if preset_id:
             try:
-                self.preview_result = apply_agx_preset(self.preview_result, preset_id)
+                self.preview_result = apply_color_lut(self.preview_result, preset_id)
             except (OSError, RuntimeError, ValueError) as exc:
-                self.status.setText(f"Цветовой движок AgX: {exc}")
+                self.status.setText(f"Ошибка применения LUT: {exc}")
         self._show(self.preview_original if self.show_original else self.preview_result)
         if not np.any(self.preview_mask):
             self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
