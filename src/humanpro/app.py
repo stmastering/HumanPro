@@ -274,19 +274,54 @@ class ZoomableImageLabel(QLabel):
         ):
             control.hide()
 
+        self.zoom_out_button = QPushButton("−")
+        self.zoom_out_button.setFixedSize(32, 30)
+        self.zoom_in_button = QPushButton("+")
+        self.zoom_in_button.setFixedSize(32, 30)
+        self.fit_button = QPushButton("Вписать")
+        self.fit_button.setFixedHeight(30)
+        self.zoom_label = QLabel("100%")
+        self.zoom_label.setStyleSheet("color:#F1F2F4; font-weight:700; min-width:42px;")
+        self.fullscreen_button = QPushButton("⛶")
+        self.fullscreen_button.setFixedSize(32, 30)
+        self.zoom_out_button.clicked.connect(lambda: self._change_zoom(1 / 1.2))
+        self.zoom_in_button.clicked.connect(lambda: self._change_zoom(1.2))
+        self.fit_button.clicked.connect(self._fit_preview)
+        self.fullscreen_button.clicked.connect(self._toggle_fullscreen)
+        preview_toolbar = QHBoxLayout()
+        preview_toolbar.setContentsMargins(10, 7, 10, 7)
+        preview_toolbar.addWidget(QLabel("ПРЕДПРОСМОТР"))
+        preview_toolbar.addStretch(1)
+        preview_toolbar.addWidget(self.zoom_out_button)
+        preview_toolbar.addWidget(self.zoom_label)
+        preview_toolbar.addWidget(self.zoom_in_button)
+        preview_toolbar.addWidget(self.fit_button)
+        preview_toolbar.addWidget(self.fullscreen_button)
+        preview_layout.addLayout(preview_toolbar)
+        preview_layout.addWidget(self.preview, 1)
+
         center = QHBoxLayout()
+        center.setContentsMargins(12, 2, 12, 2)
+        center.setSpacing(12)
         center.addWidget(self.preview_frame, 1)
         center.addWidget(self.edit_panel)
 
         layout = QVBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 8)
+        layout.setSpacing(7)
         layout.addLayout(top)
         layout.addLayout(center, 1)
         queue_header = QHBoxLayout()
-        queue_header.addWidget(self.queue_count)
+        queue_header.setContentsMargins(14, 2, 14, 0)
+        gallery_label = QLabel("ФОТОЛЕНТА")
+        gallery_label.setStyleSheet("color:#A1A7B0; font-size:10px; font-weight:700; letter-spacing:1px;")
+        queue_header.addWidget(gallery_label)
         queue_header.addStretch(1)
+        self.queue_count.setStyleSheet("color:#00D8D0;font-size:11px;font-weight:700;letter-spacing:1px;padding:3px 4px;")
+        queue_header.addWidget(self.queue_count)
         layout.addLayout(queue_header)
         layout.addWidget(self.queue)
-        self.export_progress = QProgressBar()
+                self.export_progress = QProgressBar()
         self.export_progress.setRange(0, 100)
         self.export_progress.setValue(0)
         self.export_progress.setTextVisible(True)
@@ -297,6 +332,27 @@ class ZoomableImageLabel(QLabel):
         root = QWidget()
         root.setLayout(layout)
         self.setCentralWidget(root)
+
+    def _change_zoom(self, factor: float) -> None:
+        if self.preview.source_pixmap is None:
+            return
+        self.preview.zoom = min(8.0, max(0.1, self.preview.zoom * factor))
+        self.preview._refresh_scaled_pixmap()
+        self.zoom_label.setText(f"{round(self.preview.zoom * 100)}%")
+
+    def _fit_preview(self) -> None:
+        self.preview.zoom = 1.0
+        self.preview.offset = QPointF(0.0, 0.0)
+        self.preview._refresh_scaled_pixmap()
+        self.zoom_label.setText("100%")
+
+    def _toggle_fullscreen(self) -> None:
+        if self.isFullScreen():
+            self.showNormal()
+            self.fullscreen_button.setText("⛶")
+        else:
+            self.showFullScreen()
+            self.fullscreen_button.setText("▣")
 
     def show_about(self) -> None:
         dialog = QMessageBox(self)
