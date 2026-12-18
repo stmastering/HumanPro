@@ -10,7 +10,8 @@ AP is a local-first Windows portrait editor. Images are processed on the user's 
 - Alibaba DAMO ABPN skin retouching: learned smoothing at 512×512 plus learned blemish detection at 768×768; results are composited only through the existing AP skin mask.
 - Person segmentation through LiteRT, used separately by Body Reshape; it is not a prerequisite for face retouch.
 - Body Reshape with a fixed-height frame and left/right width handles.
-- Batch grid with asynchronous thumbnails, file drop from Explorer, internal drag-reordering and sequential export.
+- Input formats: JPEG, TIFF, and Canon/Nikon RAW (`.CR2`, `.CR3`, `.NEF`, `.NRW`); RAW development uses LibRaw via rawpy.
+- Batch grid with asynchronous thumbnails (including RAW), file drop from Explorer, internal drag-reordering and sequential export.
 - Portrait and landscape thumbnails keep their natural orientation.
 - Full-resolution export from the original image, not from the display thumbnail.
 
