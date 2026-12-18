@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from humanpro.abpn import get_abpn_engine
-from humanpro.lut_engine import apply_lut as apply_color_lut, import_lut, list_lut_presets
+from humanpro.lut_engine import apply_lut as apply_color_lut, import_lut, list_lut_groups
 from humanpro.batch_grid import (
     CELL_SIZE,
     THUMBNAIL_ROLE,
@@ -1307,8 +1307,14 @@ class HumanProWindow(QMainWindow):
         self.preset_combo.blockSignals(True)
         self.preset_combo.clear()
         self.preset_combo.addItem("Без LUT", None)
-        for lut_id, lut_name in list_lut_presets():
-            self.preset_combo.addItem(lut_name, lut_id)
+        for group_name, presets in list_lut_groups():
+            self.preset_combo.addItem(f"— {group_name} —", None)
+            header_index = self.preset_combo.count() - 1
+            header_item = self.preset_combo.model().item(header_index)
+            if header_item is not None:
+                header_item.setEnabled(False)
+            for lut_id, lut_name in presets:
+                self.preset_combo.addItem(lut_name, lut_id)
         index = self.preset_combo.findData(current)
         self.preset_combo.setCurrentIndex(index if index >= 0 else 0)
         self.preset_combo.blockSignals(False)
