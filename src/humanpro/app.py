@@ -560,37 +560,21 @@ class HumanProWindow(QMainWindow):
         self.thumbnail_workers: list[ThumbnailWorker] = []
 
         self.setStyleSheet("""
-            QMainWindow, QWidget { background: #252525; color: #e6e6e6; }
-            QLabel { color: #d7d7d7; }
-            QPushButton {
-                background: #383838; color: #eeeeee; border: 1px solid #4a4a4a;
-                border-radius: 10px; padding: 9px 16px; min-height: 20px;
-                font-size: 13px; font-weight: 600;
-            }
-            QPushButton:hover {
-                background: #484848; border-color: #666666;
-            }
-            QPushButton:pressed {
-                background: #c96b25; border-color: #ed984e; padding-top: 10px;
-                padding-bottom: 8px;
-            }
-            QPushButton:checked {
-                background: #e8792e; color: #ffffff; border: 1px solid #f39a58;
-            }
-            QPushButton:checked:hover { background: #f0873e; }
-            QPushButton[applied="true"] { background: #e8792e; color: #ffffff; border: 1px solid #f39a58; }
-            QPushButton[applied="true"]:hover { background: #f0873e; }
-            QPushButton:disabled {
-                color: #777777; background: #303030; border-color: #393939;
-            }
-            QListWidget {
-                background: #1d1d1d; color: #d9d9d9; border: 1px solid #414141;
-                border-radius: 8px; padding: 5px;
-            }
-            QSlider::groove:horizontal { height: 4px; background: #555555; border-radius: 2px; }
-            QSlider::handle:horizontal {
-                background: #e8792e; width: 14px; margin: -5px 0; border-radius: 7px;
-            }
+            QMainWindow, QWidget { background:#17191D; color:#F1F2F4; }
+            QLabel { color:#A1A7B0; }
+            QPushButton { background:#2C3036; color:#F1F2F4; border:1px solid #383D45; border-radius:8px; padding:8px 13px; min-height:18px; font-size:12px; font-weight:600; }
+            QPushButton:hover { background:#383D45; border-color:#59616C; }
+            QPushButton:pressed { background:#C96D28; }
+            QPushButton:checked, QPushButton[applied="true"] { background:#F28A35; color:#17191D; border:1px solid #F28A35; }
+            QPushButton:disabled { color:#69717B; background:#22252A; border-color:#30343B; }
+            QGroupBox { background:#22252A; border:1px solid #383D45; border-radius:10px; margin-top:13px; padding:14px 10px 10px; color:#F28A35; font-size:14px; font-weight:700; }
+            QGroupBox::title { subcontrol-origin:margin; left:12px; padding:0 6px; }
+            QComboBox { background:#2C3036; color:#F1F2F4; border:1px solid #383D45; border-radius:7px; padding:7px; }
+            QListWidget { background:#22252A; color:#F1F2F4; border:1px solid #383D45; border-radius:9px; padding:4px; }
+            QSlider::groove:horizontal { height:4px; background:#454B54; border-radius:2px; }
+            QSlider::handle:horizontal { background:#F28A35; width:14px; margin:-5px 0; border-radius:7px; }
+            QProgressBar { background:#2C3036; border:1px solid #383D45; border-radius:5px; text-align:center; color:#F1F2F4; }
+            QProgressBar::chunk { background:#00D8D0; border-radius:4px; }
         """)
 
         self.preview = ZoomableImageLabel()
