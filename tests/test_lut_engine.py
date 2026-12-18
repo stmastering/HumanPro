@@ -56,7 +56,7 @@ def test_rgb_channels_are_applied_in_cube_order(tmp_path, monkeypatch):
         for g in range(2):
             for r in range(2):
                 lines.append(f"{1-r} {g} {b}")
-    source.write_text("\\n".join(lines), encoding="utf-8")
+    source.write_text("\n".join(lines), encoding="utf-8")
     monkeypatch.setattr(engine, "_lut_paths", lambda: [source])
     image = np.array([[[0, 0, 255], [255, 0, 0]]], dtype=np.uint8)
     result = apply_lut(image, "red-invert")
