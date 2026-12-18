@@ -597,8 +597,8 @@ class HumanProWindow(QMainWindow):
         self.queue = BatchGrid()
         # Keep the filmstrip as a compact bottom strip, leaving the main
         # preview with most of the window height.
-        self.queue.setMinimumHeight(170)
-        self.queue.setMaximumHeight(170)
+        self.queue.setMinimumHeight(164)
+        self.queue.setMaximumHeight(164)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.remove_requested.connect(self._remove_batch_photo)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
@@ -736,9 +736,15 @@ class HumanProWindow(QMainWindow):
         center.addWidget(self.edit_panel)
 
         layout = QVBoxLayout()
+        # Remove the unused outer frame around the workspace so the filmstrip
+        # sits flush against the bottom edge of the window.
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
         layout.addLayout(top)
         layout.addLayout(center, 1)
         queue_header = QHBoxLayout()
+        queue_header.setContentsMargins(8, 0, 8, 0)
+        queue_header.setSpacing(0)
         queue_header.addWidget(self.queue_count)
         queue_header.addStretch(1)
         layout.addLayout(queue_header)
