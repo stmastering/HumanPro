@@ -26,7 +26,7 @@ def test_portrait_photo_uses_fixed_filmstrip_tile():
 
 
 def test_landscape_photo_uses_fixed_filmstrip_tile():
-    assert thumbnail_tile_size(1800, 1200) == QSize(166, 124)
+    assert thumbnail_tile_size(1800, 1200) == QSize(166, 108)
 
 
 def test_square_photo_uses_fixed_filmstrip_tile():
@@ -52,7 +52,7 @@ def test_collect_image_paths_expands_nested_folders_and_filters_files(tmp_path):
 def test_collect_image_paths_deduplicates_files_and_folder_contents(tmp_path):
     folder = tmp_path / "photos"
     folder.mkdir()
-    photo = folder / "one.webp"
+    photo = folder / "one.tiff"
     photo.write_bytes(b"photo")
 
     assert collect_image_paths([photo, folder, photo]) == [photo]
