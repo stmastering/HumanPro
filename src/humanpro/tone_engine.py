@@ -75,16 +75,32 @@ def apply_tone_curves(image: np.ndarray, curves: dict | None = None) -> np.ndarr
     return result
 
 
-def apply_white_balance(image: np.ndarray, temperature: int = 0, tint: int = 0) -> np.ndarray:
-    """Apply restrained temperature/tint shifts in linear-light RGB."""
+def estimate_auto_temperature(image: np.ndarray) -> int:
+    """Estimate a restrained neutralising temperature correction from midtones."""
+    if image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3:
+        raise ValueError("Auto white balance expects an 8-bit, three-channel BGR image")
+    sample = image[::max(1, image.shape[0] // 700), ::max(1, image.shape[1] // 700)].astype(np.float32)
+    luminance = sample.mean(axis=2)
+    chroma = sample.max(axis=2) - sample.min(axis=2)
+    valid = (luminance >= 24) & (luminance <= 232) & (chroma <= 105)
+    pixels = sample[valid]
+    if pixels.shape[0] < 32:
+        pixels = sample.reshape(-1, 3)
+    blue, green, red = np.percentile(pixels, 50, axis=0)
+    if blue <= 1 or red <= 1:
+        return 0
+    correction = np.log(float(blue) / float(red)) / 0.44 * 100.0
+    return int(np.clip(np.rint(correction), -100, 100))
+
+
+def apply_white_balance(image: np.ndarray, temperature: int = 0) -> np.ndarray:
+    """Apply a restrained warm/cool shift in linear-light RGB."""
     if image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3:
         raise ValueError("White balance expects an 8-bit, three-channel BGR image")
     temp = float(np.clip(temperature, -100, 100)) / 100.0
-    green = float(np.clip(tint, -100, 100)) / 100.0
     rgb = image[..., ::-1].astype(np.float32) / 255.0
     linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
-    gains = np.array([1.0 + 0.22 * temp, 1.0 - 0.12 * green, 1.0 - 0.22 * temp], dtype=np.float32)
-    gains[1] *= 1.0 + 0.16 * green
+    gains = np.array([1.0 - 0.22 * temp, 1.0, 1.0 + 0.22 * temp], dtype=np.float32)
     linear *= gains
     linear = np.clip(linear, 0.0, 1.0)
     srgb = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * np.power(linear, 1 / 2.4) - 0.055)

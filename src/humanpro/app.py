@@ -44,7 +44,6 @@ from humanpro.batch_grid import (
     thumbnail_tile_size,
 )
 from humanpro.body_warp import apply_body_warp
-from humanpro.curve_widget import ToneCurveWidget
 from humanpro.image_io import decode_image
 from humanpro.image_ops import blend_masked_preview
 from humanpro.lut_engine import apply_lut as apply_color_lut
@@ -56,7 +55,7 @@ from humanpro.portrait_ai import (
     LiteRTPersonSegmenter,
     build_portrait_mask,
 )
-from humanpro.tone_engine import apply_tone_curves, apply_white_balance
+from humanpro.tone_engine import apply_white_balance, estimate_auto_temperature
 
 PREVIEW_MAX_EDGE = 1536  # keep interactive preview memory bounded; exports remain full resolution
 
@@ -311,7 +310,7 @@ class BatchWorker(QThread):
         ai_enabled_paths: set[str], preset_id: str | None = None,
         lut_strength: int = 100,
         photo_lut_settings: dict[str, tuple[str | None, int]] | None = None,
-        photo_tone_settings: dict[str, tuple[int, int, dict]] | None = None,
+        photo_tone_settings: dict[str, int] | None = None,
     ) -> None:
         super().__init__()
         self.files = files
@@ -375,11 +374,10 @@ class BatchWorker(QThread):
                     if lut_id:
                         self.photo_progress.emit(str(source_path), 92, "Применение LUT")
                         result = apply_color_lut(result, lut_id, lut_amount)
-                    temperature, tint, curves = self.photo_tone_settings.get(
-                        str(source_path.resolve()), (0, 0, {})
+                    temperature = self.photo_tone_settings.get(
+                        str(source_path.resolve()), 0
                     )
-                    result = apply_white_balance(result, temperature, tint)
-                    result = apply_tone_curves(result, curves)
+                    result = apply_white_balance(result, temperature)
                     destination = self.output_dir / f"{source_path.stem}_AP.jpg"
                     success, encoded_output = cv2.imencode(
                         ".jpg", result, [cv2.IMWRITE_JPEG_QUALITY, 95]
@@ -496,9 +494,7 @@ class ExportWorker(QThread):
             if self.preset_id:
                 self.progress.emit(90, "Применение LUT")
                 result = apply_color_lut(result, self.preset_id, self.lut_strength)
-            temperature, tint, curves = self.tone_settings
-            result = apply_white_balance(result, temperature, tint)
-            result = apply_tone_curves(result, curves)
+            result = apply_white_balance(result, self.tone_settings)
             self.progress.emit(95, "Сохранение файла")
             extension = self.destination.suffix.lower() or ".jpg"
             params = [cv2.IMWRITE_JPEG_QUALITY, 95] if extension in (".jpg", ".jpeg") else []
@@ -655,8 +651,6 @@ class HumanProWindow(QMainWindow):
             self.output_dir = Path(str(saved_output_dir))
         self.photo_strengths: dict[str, int] = {}
         self.white_balance_temperature = 0
-        self.white_balance_tint = 0
-        self.tone_curves = {name: [[0.0, 0.0], [1.0, 1.0]] for name in ('master', 'red', 'green', 'blue')}
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
         self.strength.setValue(80)
@@ -678,14 +672,11 @@ class HumanProWindow(QMainWindow):
         self._reload_lut_presets()
         self.preset_combo.setToolTip("Цветовые профили .cube • только преобразование цвета")
         self.add_lut_button = QPushButton("Добавить LUT")
-        self.curve_widget = ToneCurveWidget()
-        self.curve_widget.changed.connect(self._curves_changed)
         self.temperature_slider = QSlider(Qt.Orientation.Horizontal)
         self.temperature_slider.setRange(-100, 100)
         self.temperature_slider.valueChanged.connect(self._white_balance_changed)
-        self.tint_slider = QSlider(Qt.Orientation.Horizontal)
-        self.tint_slider.setRange(-100, 100)
-        self.tint_slider.valueChanged.connect(self._white_balance_changed)
+        self.auto_wb_button = QPushButton("Авто баланс белого")
+        self.auto_wb_button.clicked.connect(self._auto_white_balance)
         self.save_look_button = QPushButton("Сохранить общий пресет…")
         self.save_look_button.clicked.connect(self._save_global_preset)
         self.apply_look_button = QPushButton("Применить к отмеченным")
@@ -696,6 +687,7 @@ class HumanProWindow(QMainWindow):
 
         self.select_all_button = QPushButton("Выбрать все")
         self.select_all_button.clicked.connect(self._toggle_select_all)
+        self.select_all_button.setFixedHeight(28)
         self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
         self.compare_button = QPushButton("До / После")
@@ -706,7 +698,7 @@ class HumanProWindow(QMainWindow):
         self.export_button = QPushButton("Экспорт")
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
-        self.run_button = QPushButton("Экспорт всех фото")
+        self.run_button = QPushButton("Экспорт отмеченных (0)")
         self.run_button.clicked.connect(self.run_batch)
         self.run_button.setEnabled(False)
 
@@ -719,7 +711,7 @@ class HumanProWindow(QMainWindow):
         self.export_button.setFixedSize(110, 36)
         self.run_button.setFixedSize(140, 36)
         self.export_button.setToolTip("Экспорт текущей фотографии")
-        self.run_button.setToolTip("Экспорт всех фотографий из фотоленты")
+        self.run_button.setToolTip("Экспорт только фотографий с установленными галочками")
         export_style = (
             "QPushButton { background:#30353D; color:#E8EBEF; border:1px solid #48515C; "
             "border-radius:9px; padding:7px 12px; font-size:12px; font-weight:600; }"
@@ -741,7 +733,6 @@ class HumanProWindow(QMainWindow):
         self.brand_label.clicked.connect(self.show_about)
         top.addWidget(self.brand_label)
         top.addWidget(self.open_button)
-        top.addWidget(self.select_all_button)
         top.addWidget(self.queue_count)
         top.addStretch(1)
         top.addWidget(self.export_button)
@@ -761,10 +752,7 @@ class HumanProWindow(QMainWindow):
         color_layout.addWidget(self.add_lut_button)
         color_layout.addWidget(QLabel("Баланс белого • температура"))
         color_layout.addWidget(self.temperature_slider)
-        color_layout.addWidget(QLabel("Баланс белого • Tint"))
-        color_layout.addWidget(self.tint_slider)
-        color_layout.addWidget(QLabel("Кривые"))
-        color_layout.addWidget(self.curve_widget)
+        color_layout.addWidget(self.auto_wb_button)
         color_layout.addWidget(self.save_look_button)
         color_layout.addWidget(self.apply_look_button)
         retouch_group.setStyleSheet('QGroupBox { font-size: 17px; font-weight: 800; color: #c65a1e; border: 1px solid #49433f; border-radius: 12px; margin-top: 13px; padding: 14px 10px 10px 10px; } QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 7px; }')
@@ -820,6 +808,10 @@ class HumanProWindow(QMainWindow):
         layout.addLayout(top)
         layout.addWidget(self.workspace_splitter, 1)
         self.queue_count.show()
+        filmstrip_header = QHBoxLayout()
+        filmstrip_header.addStretch(1)
+        filmstrip_header.addWidget(self.select_all_button)
+        layout.addLayout(filmstrip_header)
         layout.addWidget(self.queue)
         self.export_progress = QProgressBar()
         self.export_progress.setRange(0, 100)
@@ -932,7 +924,8 @@ class HumanProWindow(QMainWindow):
 
 
         self.queue_count.setText(f"{len(self.batch_files)} ФОТО")
-        self._highlight_queue_selection()
+        self._selection_changed()
+        self._selection_changed()
         self._update_run_state()
         if added:
             self.queue.setCurrentRow(first_new_row)
@@ -1012,15 +1005,26 @@ class HumanProWindow(QMainWindow):
             worker for worker in self.thumbnail_workers if worker.isRunning()
         ]
 
-    def _selection_changed(self, *_: object) -> None:
-        checked = sum(
+    def _checked_photo_count(self) -> int:
+        return sum(
             self.queue.item(row).checkState() == Qt.CheckState.Checked
             for row in range(self.queue.count())
         )
+
+    def _checked_photo_paths(self) -> list[Path]:
+        return [
+            Path(str(self.queue.item(row).data(Qt.ItemDataRole.UserRole)))
+            for row in range(self.queue.count())
+            if self.queue.item(row).checkState() == Qt.CheckState.Checked
+        ]
+
+    def _selection_changed(self, *_: object) -> None:
+        checked = self._checked_photo_count()
         self.select_all_button.setText(
             "Снять выделение" if checked == self.queue.count() and checked else "Выбрать все"
         )
         self.apply_look_button.setEnabled(checked > 0 and bool(self.global_presets))
+        self._update_run_state()
         self._highlight_queue_selection()
 
     def _toggle_select_all(self) -> None:
@@ -1037,13 +1041,16 @@ class HumanProWindow(QMainWindow):
             self.queue.blockSignals(False)
         self._selection_changed()
 
-    def _curves_changed(self, *_: object) -> None:
-        self._save_current_photo_settings()
-        self._schedule_render()
-
     def _white_balance_changed(self, *_: object) -> None:
         self._save_current_photo_settings()
         self._schedule_render()
+
+    def _auto_white_balance(self) -> None:
+        if self.preview_original is None:
+            return
+        value = estimate_auto_temperature(self.preview_original)
+        self.temperature_slider.setValue(value)
+        self.status.setText(f"Автобаланс белого применён • температура {value:+d}")
 
     def _save_global_preset(self) -> None:
         name, accepted = QInputDialog.getText(self, "Сохранить пресет", "Название пресета:")
@@ -1053,8 +1060,6 @@ class HumanProWindow(QMainWindow):
         self._save_current_photo_settings()
         self.global_presets[name] = {
             "temperature": self.temperature_slider.value(),
-            "tint": self.tint_slider.value(),
-            "curves": self.curve_widget.get_curves(),
             "lut_id": self.preset_combo.currentData(),
             "lut_strength": self.lut_strength.value(),
         }
@@ -1080,8 +1085,6 @@ class HumanProWindow(QMainWindow):
             saved = self._get_photo_settings(path)
             saved.update({
                 "temperature": int(preset.get("temperature", 0)),
-                "tint": int(preset.get("tint", 0)),
-                "curves": preset.get("curves", {}),
                 "lut_id": preset.get("lut_id"),
                 "lut_strength": int(preset.get("lut_strength", 100)),
             })
@@ -1097,10 +1100,6 @@ class HumanProWindow(QMainWindow):
                 self.temperature_slider.blockSignals(True)
                 self.temperature_slider.setValue(int(preset.get("temperature", 0)))
                 self.temperature_slider.blockSignals(False)
-                self.tint_slider.blockSignals(True)
-                self.tint_slider.setValue(int(preset.get("tint", 0)))
-                self.tint_slider.blockSignals(False)
-                self.curve_widget.set_curves(preset.get("curves", {}))
                 self.preset_combo.blockSignals(True)
                 lut_index = self.preset_combo.findData(preset.get("lut_id"))
                 self.preset_combo.setCurrentIndex(max(0, lut_index))
@@ -1229,10 +1228,6 @@ class HumanProWindow(QMainWindow):
         self.temperature_slider.blockSignals(True)
         self.temperature_slider.setValue(int(photo_settings.get("temperature", 0)))
         self.temperature_slider.blockSignals(False)
-        self.tint_slider.blockSignals(True)
-        self.tint_slider.setValue(int(photo_settings.get("tint", 0)))
-        self.tint_slider.blockSignals(False)
-        self.curve_widget.set_curves(photo_settings.get("curves", {}))
         self.ai_requested = False
         self.ai_toggle.setProperty("applied", False)
         self.ai_toggle.style().unpolish(self.ai_toggle)
@@ -1381,13 +1376,17 @@ class HumanProWindow(QMainWindow):
             self._toggle_ai(True)
 
     def _update_run_state(self) -> None:
+        selected_count = self._checked_photo_count()
+        self.run_button.setText(f"Экспорт отмеченных ({selected_count})")
         self.run_button.setEnabled(
-            bool(self.batch_files) and self.output_dir is not None and self.worker is None
+            selected_count > 0 and self.output_dir is not None
+            and self.worker is None and self.export_worker is None
         )
 
     def run_batch(self) -> None:
+        selected_files = self._checked_photo_paths()
         if (
-            not self.batch_files
+            not selected_files
             or self.output_dir is None
             or self.worker is not None
             or self.export_worker is not None
@@ -1407,21 +1406,19 @@ class HumanProWindow(QMainWindow):
         photo_lut_settings = {}
         photo_tone_settings = {}
         batch_photo_strengths = dict(self.photo_strengths)
-        for path in self.batch_files:
+        for path in selected_files:
             saved = self._get_photo_settings(path)
             photo_lut_settings[str(path.resolve())] = (
                 saved.get("lut_id"), int(saved.get("lut_strength", 100))
             )
             photo_tone_settings[str(path.resolve())] = (
                 int(saved.get("temperature", 0)),
-                int(saved.get("tint", 0)),
-                saved.get("curves", {}),
             )
             batch_photo_strengths.setdefault(
                 str(path.resolve()), int(saved.get("retouch_strength", 80))
             )
         self.worker = BatchWorker(
-            self.batch_files.copy(), self.output_dir, batch_photo_strengths,
+            selected_files, self.output_dir, batch_photo_strengths,
             set(self.ai_enabled_paths), self.preset_combo.currentData(),
             self.lut_strength.value(), photo_lut_settings, photo_tone_settings,
         )
@@ -1476,10 +1473,11 @@ class HumanProWindow(QMainWindow):
         ):
             button.setEnabled(not busy)
         self.queue.setEnabled(not busy)
+        self.select_all_button.setEnabled(not busy and self.queue.count() > 0)
         self.preset_combo.setEnabled(not busy and self.original is not None)
         self.lut_strength.setEnabled(not busy and self.original is not None)
         self.run_button.setEnabled(
-            not busy and bool(self.batch_files) and self.output_dir is not None
+            not busy and self._checked_photo_count() > 0 and self.output_dir is not None
         )
 
     def open_image(self) -> None:
@@ -1636,8 +1634,6 @@ class HumanProWindow(QMainWindow):
             "lut_id": self.preset_combo.currentData(),
             "lut_strength": self.lut_strength.value(),
             "temperature": self.temperature_slider.value(),
-            "tint": self.tint_slider.value(),
-            "curves": self.curve_widget.get_curves(),
         })
         self.settings.sync()
 
@@ -1711,8 +1707,7 @@ class HumanProWindow(QMainWindow):
                 )
             except (OSError, RuntimeError, ValueError) as exc:
                 self.status.setText(f"Ошибка применения LUT: {exc}")
-        self.preview_result = apply_white_balance(self.preview_result, self.temperature_slider.value(), self.tint_slider.value())
-        self.preview_result = apply_tone_curves(self.preview_result, self.curve_widget.get_curves())
+        self.preview_result = apply_white_balance(self.preview_result, self.temperature_slider.value())
         self._show(self.preview_original if self.show_original else self.preview_result)
         if self.preview_mask is not None and not np.any(self.preview_mask):
             self.status.setText("Лицо не обнаружено • LUT работает независимо от ретуши")
@@ -1775,7 +1770,7 @@ class HumanProWindow(QMainWindow):
             self.preset_combo.currentData(),
             str(self.image_path.resolve()) in self.ai_enabled_paths,
             self.lut_strength.value(),
-            (self.temperature_slider.value(), self.tint_slider.value(), self.curve_widget.get_curves()),
+            self.temperature_slider.value(),
         )
         self.export_progress.setValue(0)
         self.export_progress.setFormat("%p% • подготовка")

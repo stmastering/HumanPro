@@ -103,7 +103,7 @@ class BatchGrid(QListWidget):
         self.setMovement(QListView.Movement.Static)
         self.setUniformItemSizes(False)
         self.setIconSize(QSize(1, 1))
-        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
@@ -150,6 +150,13 @@ class BatchGrid(QListWidget):
             if check_rect.adjusted(-3, -3, 3, 3).contains(event.position().toPoint()):
                 state = Qt.CheckState.Unchecked if item.checkState() == Qt.CheckState.Checked else Qt.CheckState.Checked
                 item.setCheckState(state)
+                self.setCurrentItem(item)
+                event.accept()
+                return
+            if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                state = Qt.CheckState.Unchecked if item.checkState() == Qt.CheckState.Checked else Qt.CheckState.Checked
+                item.setCheckState(state)
+                super().mousePressEvent(event)
                 event.accept()
                 return
             close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
