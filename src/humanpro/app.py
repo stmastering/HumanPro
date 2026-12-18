@@ -36,6 +36,7 @@ from humanpro.batch_grid import (
     BatchGrid,
     ThumbnailWorker,
     collect_image_paths,
+    thumbnail_tile_size,
 )
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_io import decode_image
@@ -901,6 +902,8 @@ class HumanProWindow(QMainWindow):
             if item.data(Qt.ItemDataRole.UserRole) != filename:
                 continue
             item.setData(THUMBNAIL_ROLE, QPixmap.fromImage(image))
+            tile_size = thumbnail_tile_size(width, height)
+            item.setSizeHint(QSize(tile_size.width() + 12, 158))
             self.queue.viewport().update(self.queue.visualItemRect(item))
             break
 
