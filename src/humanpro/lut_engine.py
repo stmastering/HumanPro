@@ -115,8 +115,8 @@ def import_lut(source: str | Path) -> str:
     _load_cube.cache_clear()
     return target.stem
 
-def apply_lut(image: np.ndarray, lut_id: str | None) -> np.ndarray:
-    """Apply a 3D .cube LUT to BGR uint8 pixels; no additional effects."""
+def apply_lut(image: np.ndarray, lut_id: str | None, strength: int = 100) -> np.ndarray:
+    """Apply a 3D .cube LUT to BGR uint8 pixels at 0–100 percent strength."""
     if not lut_id:
         return image
     if image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3:
@@ -144,4 +144,6 @@ def apply_lut(image: np.ndarray, lut_id: str | None) -> np.ndarray:
     c01,c11 = c001*(1-fr)+c101*fr,c011*(1-fr)+c111*fr
     c0,c1 = c00*(1-fg)+c10*fg,c01*(1-fg)+c11*fg
     out = c0*(1-fb)+c1*fb
-    return np.clip(np.rint(out*255),0,255).astype(np.uint8)[...,::-1].copy()
+    amount = float(np.clip(strength, 0, 100)) / 100.0
+    mixed = rgb + (out - rgb) * amount
+    return np.clip(np.rint(mixed*255),0,255).astype(np.uint8)[...,::-1].copy()
