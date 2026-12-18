@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QImage, QImageReader, QPainter, QPainterPath, QPen, QPixmap
 
 from humanpro.image_io import RAW_SUFFIXES, decode_image
 from PySide6.QtWidgets import (
@@ -220,7 +220,7 @@ class _FilmstripDelegate(QStyledItemDelegate):
         painter.setPen(QColor("#e2e6eb" if selected else "#aab2bc"))
         font = painter.font()
         font.setPointSize(8)
-        font.setWeight(font.Weight.DemiBold if selected else font.Weight.Normal)
+        font.setWeight(QFont.Weight.DemiBold if selected else QFont.Weight.Normal)
         painter.setFont(font)
         footer = card.adjusted(9, card.height() - 21, -32, -3)
         painter.drawText(
