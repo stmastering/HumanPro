@@ -74,7 +74,7 @@ def test_lut_strength_zero_preserves_original_and_full_applies_lut(tmp_path, mon
         for g in range(2):
             for r in range(2):
                 lines.append(f"{1-r} {g} {b}")
-    source.write_text("\\n".join(lines), encoding="utf-8")
+    source.write_text("\n".join(lines), encoding="utf-8")
     monkeypatch.setattr(engine, "_lut_paths", lambda: [source])
     image = np.array([[[0, 0, 255]]], dtype=np.uint8)
 
