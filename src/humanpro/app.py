@@ -308,6 +308,7 @@ class BatchWorker(QThread):
         ai_enabled_paths: set[str], preset_id: str | None = None,
         lut_strength: int = 100,
         photo_lut_settings: dict[str, tuple[str | None, int]] | None = None,
+        photo_tone_settings: dict[str, tuple[int, int, dict]] | None = None,
     ) -> None:
         super().__init__()
         self.files = files
@@ -317,6 +318,7 @@ class BatchWorker(QThread):
         self.preset_id = preset_id
         self.lut_strength = lut_strength
         self.photo_lut_settings = photo_lut_settings or {}
+        self.photo_tone_settings = photo_tone_settings or {}
         self._cancel_requested = False
 
     def cancel(self) -> None:
@@ -370,6 +372,11 @@ class BatchWorker(QThread):
                     if lut_id:
                         self.photo_progress.emit(str(source_path), 92, "Применение LUT")
                         result = apply_color_lut(result, lut_id, lut_amount)
+                    temperature, tint, curves = self.photo_tone_settings.get(
+                        str(source_path.resolve()), (0, 0, {})
+                    )
+                    result = apply_white_balance(result, temperature, tint)
+                    result = apply_tone_curves(result, curves)
                     destination = self.output_dir / f"{source_path.stem}_AP.jpg"
                     success, encoded_output = cv2.imencode(
                         ".jpg", result, [cv2.IMWRITE_JPEG_QUALITY, 95]
@@ -439,6 +446,7 @@ class ExportWorker(QThread):
         body_operations: list[dict[str, object]], lock_background: bool,
         preset_id: str | None = None, retouch_enabled: bool = False,
         lut_strength: int = 100,
+        tone_settings: tuple[int, int, dict] = (0, 0, {}),
     ) -> None:
         super().__init__()
         self.image = image
@@ -449,6 +457,7 @@ class ExportWorker(QThread):
         self.preset_id = preset_id
         self.retouch_enabled = retouch_enabled
         self.lut_strength = lut_strength
+        self.tone_settings = tone_settings
 
     def run(self) -> None:
         masker = None
@@ -484,6 +493,9 @@ class ExportWorker(QThread):
             if self.preset_id:
                 self.progress.emit(90, "Применение LUT")
                 result = apply_color_lut(result, self.preset_id, self.lut_strength)
+            temperature, tint, curves = self.tone_settings
+            result = apply_white_balance(result, temperature, tint)
+            result = apply_tone_curves(result, curves)
             self.progress.emit(95, "Сохранение файла")
             extension = self.destination.suffix.lower() or ".jpg"
             params = [cv2.IMWRITE_JPEG_QUALITY, 95] if extension in (".jpg", ".jpeg") else []
@@ -1257,11 +1269,17 @@ class HumanProWindow(QMainWindow):
         self._quiesce_preview_workers()
         self._set_busy(True)
         photo_lut_settings = {}
+        photo_tone_settings = {}
         batch_photo_strengths = dict(self.photo_strengths)
         for path in self.batch_files:
             saved = self._get_photo_settings(path)
             photo_lut_settings[str(path.resolve())] = (
                 saved.get("lut_id"), int(saved.get("lut_strength", 100))
+            )
+            photo_tone_settings[str(path.resolve())] = (
+                int(saved.get("temperature", 0)),
+                int(saved.get("tint", 0)),
+                saved.get("curves", {}),
             )
             batch_photo_strengths.setdefault(
                 str(path.resolve()), int(saved.get("retouch_strength", 80))
@@ -1269,7 +1287,7 @@ class HumanProWindow(QMainWindow):
         self.worker = BatchWorker(
             self.batch_files.copy(), self.output_dir, batch_photo_strengths,
             set(self.ai_enabled_paths), self.preset_combo.currentData(),
-            self.lut_strength.value(), photo_lut_settings,
+            self.lut_strength.value(), photo_lut_settings, photo_tone_settings,
         )
         self.export_progress.setRange(0, 1000)
         self.export_progress.setValue(0)
@@ -1478,6 +1496,9 @@ class HumanProWindow(QMainWindow):
             "retouch_strength": self.strength.value(),
             "lut_id": self.preset_combo.currentData(),
             "lut_strength": self.lut_strength.value(),
+            "temperature": self.temperature_slider.value(),
+            "tint": self.tint_slider.value(),
+            "curves": self.curve_widget.get_curves(),
         })
         self.settings.sync()
 
@@ -1613,6 +1634,7 @@ class HumanProWindow(QMainWindow):
             self.preset_combo.currentData(),
             str(self.image_path.resolve()) in self.ai_enabled_paths,
             self.lut_strength.value(),
+            (self.temperature_slider.value(), self.tint_slider.value(), self.curve_widget.get_curves()),
         )
         self.export_progress.setValue(0)
         self.export_progress.setFormat("%p% • подготовка")

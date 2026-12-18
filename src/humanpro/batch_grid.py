@@ -146,12 +146,6 @@ class BatchGrid(QListWidget):
         if item is not None and event.button() == Qt.MouseButton.LeftButton:
             rect = self.visualItemRect(item)
             card = rect.adjusted(4, 3, -4, -3)
-            check_rect = QRect(card.left() + 5, card.top() + 5, 22, 22)
-            if check_rect.adjusted(-3, -3, 3, 3).contains(event.position().toPoint()):
-                state = Qt.CheckState.Unchecked if item.checkState() == Qt.CheckState.Checked else Qt.CheckState.Checked
-                item.setCheckState(state)
-                event.accept()
-                return
             close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
             if close_rect.adjusted(-3, -3, 3, 3).contains(event.position().toPoint()):
                 self.remove_requested.emit(str(item.data(Qt.ItemDataRole.UserRole)))
@@ -234,15 +228,6 @@ class _FilmstripDelegate(QStyledItemDelegate):
                 painter.setBrush(QColor("#35c6a5" if progress == 100 else "#e9853a"))
                 painter.drawRoundedRect(fill, 2, 2)
 
-        check_rect = QRect(card.left() + 5, card.top() + 5, 22, 22)
-        checked = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
-        painter.setPen(QPen(QColor('#ffffff'), 1))
-        painter.setBrush(QColor('#e9853a') if checked else QColor(20, 23, 28, 190))
-        painter.drawRoundedRect(check_rect, 5, 5)
-        if checked:
-            painter.setPen(QPen(QColor('#17191d'), 2))
-            painter.drawLine(check_rect.left() + 5, check_rect.center().y(), check_rect.left() + 9, check_rect.bottom() - 6)
-            painter.drawLine(check_rect.left() + 9, check_rect.bottom() - 6, check_rect.right() - 4, check_rect.top() + 5)
         if hovered or selected:
             close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
             painter.setPen(QPen(QColor("#ffffff"), 1))

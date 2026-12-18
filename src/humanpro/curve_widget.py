@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from humanpro.tone_engine import DEFAULT_POINTS
 
@@ -14,7 +14,7 @@ class CurveCanvas(QWidget):
         super().__init__(parent)
         self.setMinimumHeight(170)
         self.setMinimumWidth(150)
-        self.setSizePolicy(self.sizePolicy().Policy.Expanding, self.sizePolicy().Policy.Preferred)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.points = [tuple(p) for p in DEFAULT_POINTS]
         self.drag_index = -1
         self.setMouseTracking(True)
