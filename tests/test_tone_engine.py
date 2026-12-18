@@ -33,10 +33,10 @@ def test_identity_white_balance_preserves_image():
     np.testing.assert_array_equal(apply_white_balance(image), image)
 
 
-@pytest.mark.parametrize("temperature,tint", [(-100, 0), (100, 0), (0, -100), (0, 100)])
-def test_white_balance_keeps_valid_uint8(temperature, tint):
+@pytest.mark.parametrize("temperature", [-100, 0, 100])
+def test_white_balance_keeps_valid_uint8(temperature):
     image = np.full((4, 4, 3), 128, dtype=np.uint8)
-    result = apply_white_balance(image, temperature, tint)
+    result = apply_white_balance(image, temperature)
     assert result.dtype == np.uint8 and result.shape == image.shape
     assert result.min() >= 0 and result.max() <= 255
 
