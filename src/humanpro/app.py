@@ -39,6 +39,7 @@ from humanpro.batch_grid import (
 )
 from humanpro.body_warp import apply_body_warp
 from humanpro.image_ops import blend_masked_preview
+from humanpro.image_io import decode_image
 from humanpro.lut_engine import apply_lut as apply_color_lut
 from humanpro.lut_engine import import_lut, list_lut_groups
 from humanpro.model_manager import download_asset
@@ -60,7 +61,7 @@ def prepare_person_mask(image: np.ndarray, segmenter: LiteRTPersonSegmenter) -> 
     binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
     feather = max(3, (min(image.shape[:2]) // 160) | 1)
     return cv2.GaussianBlur(binary, (feather, feather), 0)
-RASTER_FILTER = "Photos (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"
+RASTER_FILTER = "Photos (*.jpg *.jpeg *.tif *.tiff *.cr2 *.cr3 *.nef *.nrw)"
 
 
 
@@ -330,7 +331,7 @@ class BatchWorker(QThread):
                 self.photo_progress.emit(str(source_path), 0, "Подготовка")
                 try:
                     encoded = np.fromfile(str(source_path), dtype=np.uint8)
-                    image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+                    image = decode_image(source_path)
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
                     result = image
@@ -604,8 +605,8 @@ class HumanProWindow(QMainWindow):
         preview_layout.setSpacing(0)
         preview_layout.addWidget(self.preview)
         self.queue = BatchGrid()
-        self.queue.setMinimumHeight(166)
-        self.queue.setMaximumHeight(166)
+        self.queue.setMinimumHeight(148)
+        self.queue.setMaximumHeight(148)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.remove_requested.connect(self._remove_batch_photo)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
@@ -678,8 +679,8 @@ class HumanProWindow(QMainWindow):
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
-        top.setContentsMargins(2, 4, 2, 8)
-        top.setSpacing(10)
+        top.setContentsMargins(2, 2, 2, 5)
+        top.setSpacing(8)
         # Keep the original wordmark styling; only make it clickable.
         self.brand_label = ClickableLabel(
             '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
@@ -712,7 +713,7 @@ class HumanProWindow(QMainWindow):
         retouch_group.setStyleSheet('QGroupBox { font-size: 17px; font-weight: 800; color: #f2a06b; border: 1px solid #49433f; border-radius: 12px; margin-top: 13px; padding: 14px 10px 10px 10px; } QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 7px; }')
         color_group.setStyleSheet('QGroupBox { font-size: 17px; font-weight: 800; color: #f2a06b; border: 1px solid #49433f; border-radius: 12px; margin-top: 13px; padding: 14px 10px 10px 10px; } QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 7px; }')
         self.edit_panel = QWidget()
-        self.edit_panel.setFixedWidth(270)
+        self.edit_panel.setFixedWidth(250)
         edit_layout = QVBoxLayout(self.edit_panel)
         edit_layout.setContentsMargins(8, 0, 0, 0)
         edit_layout.addWidget(retouch_group)
@@ -953,7 +954,7 @@ class HumanProWindow(QMainWindow):
         if 0 <= row < len(self.batch_files):
             path = self.batch_files[row]
             try:
-                image = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
+                image = decode_image(path)
             except (OSError, cv2.error):
                 image = None
             if image is None:
@@ -1518,12 +1519,14 @@ class HumanProWindow(QMainWindow):
         filename, selected_filter = QFileDialog.getSaveFileName(
             self, "Экспорт фото",
             str(self.image_path.with_name(f"{self.image_path.stem}_AP.jpg")),
-            "JPEG (*.jpg *.jpeg);;PNG (*.png);;TIFF (*.tif *.tiff)"
+            "JPEG (*.jpg *.jpeg);;TIFF (*.tif *.tiff)"
         )
         if not filename:
             return
         if not Path(filename).suffix:
-            filename += ".jpg" if "JPEG" in selected_filter else (".tif" if "TIFF" in selected_filter else ".png")
+            filename += ".jpg" if "JPEG" in selected_filter else ".tif"
+        elif Path(filename).suffix.lower() not in {".jpg", ".jpeg", ".tif", ".tiff"}:
+            filename = str(Path(filename).with_suffix(".jpg" if "JPEG" in selected_filter else ".tif"))
 
         self._quiesce_preview_workers()
         self.open_button.setEnabled(False)
