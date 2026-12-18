@@ -22,15 +22,15 @@ def qt_app():
 
 
 def test_portrait_photo_uses_fixed_filmstrip_tile():
-    assert thumbnail_tile_size(1200, 1800) == QSize(166, 108)
+    assert thumbnail_tile_size(1200, 1800) == QSize(210, 140)
 
 
 def test_landscape_photo_uses_fixed_filmstrip_tile():
-    assert thumbnail_tile_size(1800, 1200) == QSize(166, 108)
+    assert thumbnail_tile_size(1800, 1200) == QSize(210, 140)
 
 
 def test_square_photo_uses_fixed_filmstrip_tile():
-    assert thumbnail_tile_size(1200, 1200) == QSize(166, 108)
+    assert thumbnail_tile_size(1200, 1200) == QSize(210, 140)
 
 
 def test_collect_image_paths_expands_nested_folders_and_filters_files(tmp_path):
@@ -60,9 +60,9 @@ def test_collect_image_paths_deduplicates_files_and_folder_contents(tmp_path):
 
 def test_filmstrip_paints_thumbnail_from_item_data(qt_app):
     queue = BatchGrid()
-    queue.resize(700, 166)
+    queue.resize(760, 190)
     item = QListWidgetItem()
-    item.setSizeHint(QSize(182, 124))
+    item.setSizeHint(QSize(226, 156))
     queue.addItem(item)
     pixmap = QPixmap(80, 60)
     pixmap.fill(Qt.GlobalColor.red)
