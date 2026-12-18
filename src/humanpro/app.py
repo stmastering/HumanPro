@@ -1545,7 +1545,8 @@ class HumanProWindow(QMainWindow):
             self.strength.value(),
             [dict(operation) for operation in self.body_operations],
             self.lock_background.isChecked(),
-            self.preset_combo.currentData(), self.ai_requested,
+            self.preset_combo.currentData(),
+            str(self.image_path.resolve()) in self.ai_enabled_paths,
             self.lut_strength.value(),
         )
         self.export_progress.setValue(0)
