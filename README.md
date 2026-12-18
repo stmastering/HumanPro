@@ -55,3 +55,13 @@ pytest -q
 ```
 
 See `models/manifest.yaml`, `THIRD_PARTY_NOTICES.md` and `docs/architecture.md`.
+
+## 3D LUT color presets
+
+Color looks are applied through the native 3D `.cube` engine only. The color pipeline does not add grain, vignette, glow, blur, softness or other effects.
+
+- Bundled LUTs are stored under `presets/luts/film_mono`, `presets/luts/wedding` and `presets/luts/individual`.
+- The color picker groups presets as **Film & Mono**, **Wedding** and **Отдельные пресеты**.
+- Use **Добавить LUT** to import a personal 3D `.cube` file. Imported files are validated and saved under the per-user HumanPro data directory.
+- Preview, single-photo export and batch export use the same LUT engine.
+- 3D LUTs are supported; 1D `.cube` LUTs are rejected with a clear error.
