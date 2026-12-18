@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (
+from PySide6.QtWidgets import (\n    QInputDialog,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -49,7 +49,7 @@ from humanpro.lut_engine import apply_lut as apply_color_lut
 from humanpro.lut_engine import import_lut, list_lut_groups
 from humanpro.model_manager import download_asset
 from humanpro.onnx_runtime import runtime_diagnostics
-from humanpro.portrait_ai import (
+from humanpro.curve_widget import ToneCurveWidget\nfrom humanpro.tone_engine import apply_tone_curves, apply_white_balance\nfrom humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
     build_portrait_mask,
@@ -605,7 +605,7 @@ class HumanProWindow(QMainWindow):
         self.queue.setMaximumHeight(108)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.remove_requested.connect(self._remove_batch_photo)
-        self.queue.model().rowsMoved.connect(self._sync_batch_order)
+        self.queue.model().rowsMoved.connect(self._sync_batch_order)\n        self.queue.itemChanged.connect(self._selection_changed)
         self.body_toggle = QCheckBox("Режим Reshape тела")
         self.body_toggle.setEnabled(False)
         self.body_toggle.toggled.connect(self._set_body_mode)
@@ -630,11 +630,11 @@ class HumanProWindow(QMainWindow):
         self.preview_timer.setSingleShot(True)
         self.preview_timer.setInterval(25)
         self.preview_timer.timeout.connect(self.render)
-        self.settings = QSettings("AP", "Auto-Portraits")
+        self.settings = QSettings("AP", "Auto-Portraits")\n        self.global_presets = self.settings.value("global_presets", {})\n        if not isinstance(self.global_presets, dict):\n            self.global_presets = {}
         saved_output_dir = self.settings.value("export_directory", "")
         if saved_output_dir:
             self.output_dir = Path(str(saved_output_dir))
-        self.photo_strengths: dict[str, int] = {}
+        self.photo_strengths: dict[str, int] = {}\n        self.white_balance_temperature = 0\n        self.white_balance_tint = 0\n        self.tone_curves = {name: [[0.0, 0.0], [1.0, 1.0]] for name in ('master', 'red', 'green', 'blue')}
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
         self.strength.setValue(80)
@@ -655,7 +655,7 @@ class HumanProWindow(QMainWindow):
         self.preset_combo.addItem("Без LUT", None)
         self._reload_lut_presets()
         self.preset_combo.setToolTip("Цветовые профили .cube • только преобразование цвета")
-        self.add_lut_button = QPushButton("Добавить LUT")
+        self.add_lut_button = QPushButton("Добавить LUT")\n        self.curve_widget = ToneCurveWidget()\n        self.curve_widget.changed.connect(self._curves_changed)\n        self.temperature_slider = QSlider(Qt.Orientation.Horizontal)\n        self.temperature_slider.setRange(-100, 100)\n        self.temperature_slider.valueChanged.connect(self._white_balance_changed)\n        self.tint_slider = QSlider(Qt.Orientation.Horizontal)\n        self.tint_slider.setRange(-100, 100)\n        self.tint_slider.valueChanged.connect(self._white_balance_changed)\n        self.save_look_button = QPushButton("Сохранить общий пресет…")\n        self.save_look_button.clicked.connect(self._save_global_preset)\n        self.apply_look_button = QPushButton("Применить к отмеченным")\n        self.apply_look_button.clicked.connect(self._apply_global_preset_to_checked)
         self.add_lut_button.clicked.connect(self.import_lut_dialog)
         self.preset_combo.setEnabled(False)
         self.preset_combo.currentIndexChanged.connect(self._preset_changed)
@@ -720,7 +720,7 @@ class HumanProWindow(QMainWindow):
         color_layout.addWidget(self.preset_combo)
         color_layout.addWidget(QLabel("Сила LUT"))
         color_layout.addWidget(self.lut_strength)
-        color_layout.addWidget(self.add_lut_button)
+        color_layout.addWidget(self.add_lut_button)\n        color_layout.addWidget(QLabel("Баланс белого • температура"))\n        color_layout.addWidget(self.temperature_slider)\n        color_layout.addWidget(QLabel("Баланс белого • Tint"))\n        color_layout.addWidget(self.tint_slider)\n        color_layout.addWidget(QLabel("Кривые"))\n        color_layout.addWidget(self.curve_widget)\n        color_layout.addWidget(self.save_look_button)\n        color_layout.addWidget(self.apply_look_button)
         retouch_group.setStyleSheet('QGroupBox { font-size: 17px; font-weight: 800; color: #c65a1e; border: 1px solid #49433f; border-radius: 12px; margin-top: 13px; padding: 14px 10px 10px 10px; } QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 7px; }')
         color_group.setStyleSheet('QGroupBox { font-size: 17px; font-weight: 800; color: #c65a1e; border: 1px solid #49433f; border-radius: 12px; margin-top: 13px; padding: 14px 10px 10px 10px; } QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 7px; }')
         self.edit_panel = QWidget()
@@ -1546,7 +1546,7 @@ class HumanProWindow(QMainWindow):
                 )
             except (OSError, RuntimeError, ValueError) as exc:
                 self.status.setText(f"Ошибка применения LUT: {exc}")
-        self._show(self.preview_original if self.show_original else self.preview_result)
+        self.preview_result = apply_white_balance(self.preview_result, self.temperature_slider.value(), self.tint_slider.value())\n        self.preview_result = apply_tone_curves(self.preview_result, self.curve_widget.get_curves())\n        self._show(self.preview_original if self.show_original else self.preview_result)
         if self.preview_mask is not None and not np.any(self.preview_mask):
             self.status.setText("Лицо не обнаружено • LUT работает независимо от ретуши")
 
