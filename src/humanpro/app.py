@@ -1094,7 +1094,20 @@ class HumanProWindow(QMainWindow):
                 and self.queue.item(row).checkState() == Qt.CheckState.Checked
                 for row in range(self.queue.count())
             ):
-                self._load_current_photo_settings()
+                self.temperature_slider.blockSignals(True)
+                self.temperature_slider.setValue(int(preset.get("temperature", 0)))
+                self.temperature_slider.blockSignals(False)
+                self.tint_slider.blockSignals(True)
+                self.tint_slider.setValue(int(preset.get("tint", 0)))
+                self.tint_slider.blockSignals(False)
+                self.curve_widget.set_curves(preset.get("curves", {}))
+                self.preset_combo.blockSignals(True)
+                lut_index = self.preset_combo.findData(preset.get("lut_id"))
+                self.preset_combo.setCurrentIndex(max(0, lut_index))
+                self.preset_combo.blockSignals(False)
+                self.lut_strength.blockSignals(True)
+                self.lut_strength.setValue(int(preset.get("lut_strength", 100)))
+                self.lut_strength.blockSignals(False)
                 self.render()
 
     def _highlight_queue_selection(self, *_: object) -> None:
