@@ -5,10 +5,10 @@ permissions:
 
 on:
   push:
-    branches: [main, work/portrait-mask-filmstrip, feature/group-photo-face-detection, feature/retouchformer-integration, feature/retouchformer-onnx-onefile, feature/retouchformer-onnx-runtime, feature/ai-retouch-clean-ui, feature/stronger-multiface-thumbnail-progress, feature/agx-color-engine]
+    branches: [main, work/portrait-mask-filmstrip, feature/group-photo-face-detection, feature/retouchformer-integration, feature/retouchformer-onnx-onefile, feature/retouchformer-onnx-runtime, feature/ai-retouch-clean-ui, feature/stronger-multiface-thumbnail-progress, feature/agx-color-engine, feature/cube-lut-engine]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [feature/retouchformer-onnx-onefile, feature/retouchformer-onnx-runtime, feature/ai-retouch-clean-ui, feature/agx-color-engine]
+    branches: [feature/retouchformer-onnx-onefile, feature/retouchformer-onnx-runtime, feature/ai-retouch-clean-ui, feature/agx-color-engine, feature/cube-lut-engine]
   workflow_dispatch:
 
 concurrency:
@@ -24,14 +24,6 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-      - name: Verify and build AgX native engine
-        shell: pwsh
-        run: |
-          cargo test --manifest-path native/agx-bridge/Cargo.toml
-          cargo build --release --manifest-path native/agx-bridge/Cargo.toml
-          if (-not (Test-Path "native/agx-bridge/target/release/humanpro-agx.exe")) { throw "AgX engine executable was not produced" }
       - name: Install build and export dependencies
         run: |
           python -m pip install --upgrade pip
@@ -92,7 +84,7 @@ jobs:
           Copy-Item build_models/skin-blemish-768-gpu.tflite runtime_models/skin-blemish-768-gpu.tflite
           New-Item -ItemType Directory -Force assets | Out-Null
           python -c "from PySide6.QtCore import Qt; from PySide6.QtGui import QImage,QPainter; from PySide6.QtSvg import QSvgRenderer; from PIL import Image; r=QSvgRenderer('assets/ap-logo.svg'); q=QImage(256,256,QImage.Format.Format_ARGB32); q.fill(Qt.GlobalColor.transparent); p=QPainter(q); r.render(p); p.end(); q.save('assets/ap-icon.png'); Image.open('assets/ap-icon.png').save('assets/ap-icon.ico',sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
-          pyinstaller --noconfirm --clean --windowed --name AP --icon assets/ap-icon.ico --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-all onnxruntime --collect-submodules mediapipe.tasks --hidden-import ai_edge_litert.interpreter --exclude-module torch --exclude-module torchvision --exclude-module einops --exclude-module tkinter --exclude-module sounddevice --add-data "assets/ap-logo.svg;assets" --add-data "presets/agx;presets/agx" --add-binary "native/agx-bridge/target/release/humanpro-agx.exe;." src/humanpro/__main__.py
+          pyinstaller --noconfirm --clean --windowed --name AP --icon assets/ap-icon.ico --collect-binaries cv2 --collect-binaries mediapipe --collect-binaries ai_edge_litert --collect-all onnxruntime --collect-submodules mediapipe.tasks --hidden-import ai_edge_litert.interpreter --exclude-module torch --exclude-module torchvision --exclude-module einops --exclude-module tkinter --exclude-module sounddevice --add-data "assets/ap-logo.svg;assets" --add-data "presets/luts;presets/luts" src/humanpro/__main__.py
           New-Item -ItemType Directory -Force dist/AP/models | Out-Null
           Copy-Item runtime_models/* dist/AP/models/ -Force
           $requiredModels = @("face_landmarker.task", "selfie_segmenter.tflite", "resnet18_v2.onnx", "skin-smooth-512-gpu.tflite", "skin-blemish-768-gpu.tflite")
@@ -120,9 +112,6 @@ jobs:
           Copy-Item LICENSE-BISENET-MIT.txt dist/AP/LICENSES/BiSeNet-MIT.txt
           Copy-Item LICENSE-ONNXRUNTIME-MIT.txt dist/AP/LICENSES/ONNX-Runtime-MIT.txt
           Copy-Item THIRD_PARTY_NOTICES.md dist/AP/THIRD_PARTY_NOTICES.md
-          New-Item -ItemType Directory -Force dist/AP/LICENSES/AgX | Out-Null
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/zhjngli/AgX/main/LICENSE-MIT" -OutFile dist/AP/LICENSES/AgX/MIT.txt
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/zhjngli/AgX/main/LICENSE-APACHE" -OutFile dist/AP/LICENSES/AgX/Apache-2.0.txt
       - name: Test packaged face runtime from Unicode path
         shell: pwsh
         run: |
