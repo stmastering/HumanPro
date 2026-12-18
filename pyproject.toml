@@ -17,6 +17,7 @@ dependencies = [
   "onnxruntime-directml==1.22.0; platform_system == 'Windows'",
   "opencv-contrib-python>=4.11,<5",
   "Pillow>=10.2,<14",
+  "rawpy>=0.25,<0.27",
 ]
 
 [project.optional-dependencies]
