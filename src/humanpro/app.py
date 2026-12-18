@@ -663,7 +663,7 @@ class HumanProWindow(QMainWindow):
         self.compare_button.setCheckable(True)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
-        self.export_button = QPushButton("Экспорт одного фото")
+        self.export_button = QPushButton("Экспорт")
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
         self.run_button = QPushButton("Экспорт всех фото")
@@ -671,19 +671,29 @@ class HumanProWindow(QMainWindow):
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
-        top.setContentsMargins(2, 0, 2, 2)
-        top.setSpacing(6)
-        self.open_button.setStyleSheet("padding: 7px 13px; min-height: 18px;")
-        for button, tooltip in (
-            (self.export_button, "Экспорт текущей фотографии"),
-            (self.run_button, "Экспорт всех фотографий из фотоленты"),
-        ):
-            button.setToolTip(tooltip)
-            button.setMinimumHeight(30)
-            button.setMaximumHeight(32)
-            button.setStyleSheet(
-                "padding: 4px 7px; min-height: 16px; font-size: 10px; font-weight: 600;"
-            )
+        top.setContentsMargins(10, 4, 10, 4)
+        top.setSpacing(8)
+        self.open_button.setStyleSheet("padding: 7px 14px; min-height: 20px;")
+        self.export_button.setObjectName("primaryExportButton")
+        self.run_button.setObjectName("secondaryExportButton")
+        self.export_button.setFixedSize(126, 36)
+        self.run_button.setFixedSize(158, 36)
+        self.export_button.setToolTip("Экспорт текущей фотографии")
+        self.run_button.setToolTip("Экспорт всех фотографий из фотоленты")
+        self.export_button.setStyleSheet(
+            "QPushButton { background:#E98232; color:#17191D; border:1px solid #F29A50; "
+            "border-radius:9px; padding:7px 12px; font-size:12px; font-weight:700; }"
+            "QPushButton:hover { background:#F09345; border-color:#FFB36E; }"
+            "QPushButton:pressed { background:#C96D28; }"
+            "QPushButton:disabled { background:#49372B; color:#A88C77; border-color:#594333; }"
+        )
+        self.run_button.setStyleSheet(
+            "QPushButton { background:#292E35; color:#E8EBEF; border:1px solid #48515C; "
+            "border-radius:9px; padding:7px 12px; font-size:12px; font-weight:600; }"
+            "QPushButton:hover { background:#353C45; border-color:#687583; }"
+            "QPushButton:pressed { background:#414A55; }"
+            "QPushButton:disabled { background:#22252A; color:#69717B; border-color:#30343B; }"
+        )
         # Keep the original wordmark styling; only make it clickable.
         self.brand_label = ClickableLabel(
             '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
@@ -736,15 +746,15 @@ class HumanProWindow(QMainWindow):
         center.addWidget(self.edit_panel)
 
         layout = QVBoxLayout()
-        # Remove the unused outer frame around the workspace so the filmstrip
-        # sits flush against the bottom edge of the window.
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
+        # Keep a deliberate inset around the whole workspace; controls and
+        # thumbnails should breathe instead of touching the window frame.
+        layout.setContentsMargins(12, 8, 12, 10)
+        layout.setSpacing(8)
         layout.addLayout(top)
         layout.addLayout(center, 1)
         queue_header = QHBoxLayout()
-        queue_header.setContentsMargins(8, 0, 8, 0)
-        queue_header.setSpacing(0)
+        queue_header.setContentsMargins(4, 2, 4, 0)
+        queue_header.setSpacing(6)
         queue_header.addWidget(self.queue_count)
         queue_header.addStretch(1)
         layout.addLayout(queue_header)
