@@ -123,29 +123,8 @@ def test_thumbnail_worker_reads_and_emits_real_image(qt_app, tmp_path):
     assert not QPixmap.fromImage(thumbnail).isNull()
 
 
-def test_ctrl_click_toggles_photo_check_state(qt_app, tmp_path):
-    from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QListWidgetItem
-
-    queue = BatchGrid()
-    queue.resize(300, 140)
-    item = QListWidgetItem()
-    item.setData(Qt.ItemDataRole.UserRole, str(tmp_path / "photo.jpg"))
-    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-    item.setCheckState(Qt.CheckState.Unchecked)
-    item.setSizeHint(CELL_SIZE)
-    queue.addItem(item)
-    queue.show()
-    qt_app.processEvents()
-    rect = queue.visualItemRect(item)
-    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, rect.center())
-    assert item.checkState() == Qt.CheckState.Checked
-    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, rect.center())
-    assert item.checkState() == Qt.CheckState.Unchecked
-    queue.close()
-
-
 def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(qt_app, tmp_path):
+    from PySide6.QtCore import QPoint
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QListWidgetItem
 
@@ -170,7 +149,7 @@ def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(q
     assert items[0].isSelected() and items[1].isSelected()
     assert all(item.checkState() == Qt.CheckState.Unchecked for item in items)
 
-    check_point = first_rect.center()
+    check_point = first_rect.topLeft() + QPoint(15, 15)
     QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
     assert all(item.checkState() == Qt.CheckState.Checked for item in items)
 
