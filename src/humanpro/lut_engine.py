@@ -3,21 +3,37 @@ from functools import lru_cache
 from pathlib import Path
 import re
 import sys
+import os
 import numpy as np
 
-def _lut_root() -> Path:
+def _bundled_lut_root() -> Path:
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         return Path(sys._MEIPASS) / "presets" / "luts"
     return Path(__file__).resolve().parents[2] / "presets" / "luts"
 
+def _user_lut_root() -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    return base / "HumanPro" / "luts"
+
+def _lut_paths() -> list[Path]:
+    roots = (_bundled_lut_root(), _user_lut_root())
+    found: dict[str, Path] = {}
+    for root in roots:
+        if root.is_dir():
+            for path in root.glob("*.cube"):
+                found.setdefault(path.stem.casefold(), path)
+    return list(found.values())
+
 def list_lut_presets() -> list[tuple[str, str]]:
-    root = _lut_root()
-    if not root.is_dir():
-        return []
     result = []
-    for path in root.glob("*.cube"):
-        label = re.sub(r"[_-]+", " ", path.stem).strip()
-        result.append((path.stem, label.title()))
+    for path in _lut_paths():
+        label = re.sub(r"[_-]+", " ", path.stem).strip().title()
+        result.append((path.stem, label))
     return sorted(result, key=lambda item: item[1].casefold())
 
 @lru_cache(maxsize=64)
@@ -36,7 +52,7 @@ def _load_cube(path_text: str):
         if key == "TITLE":
             continue
         if key == "LUT_1D_SIZE":
-            raise ValueError(f"{path.name}: 1D LUTs are unsupported")
+            raise ValueError(f"{path.name}: 1D LUTs are unsupported; use a 3D .cube LUT")
         if key == "LUT_3D_SIZE":
             if len(p) != 2:
                 raise ValueError(f"{path.name}: invalid LUT_3D_SIZE")
@@ -49,7 +65,7 @@ def _load_cube(path_text: str):
             (dmin if key == "DOMAIN_MIN" else dmax)[:] = [float(x) for x in p[1:]]
         else:
             if len(p) != 3:
-                raise ValueError(f"{path.name}: invalid LUT row")
+                raise ValueError(f"{path.name}: invalid LUT data row")
             rows.append(tuple(float(x) for x in p))
     if size is None:
         raise ValueError(f"{path.name}: missing LUT_3D_SIZE")
@@ -62,6 +78,26 @@ def _load_cube(path_text: str):
     table.setflags(write=False)
     return table, dmin, dmax
 
+def import_lut(source: str | Path) -> str:
+    """Validate and copy a user .cube LUT into the per-user preset directory."""
+    import shutil
+    source_path = Path(source)
+    if source_path.suffix.lower() != ".cube" or not source_path.is_file():
+        raise ValueError("Выберите существующий файл формата .cube")
+    _load_cube(str(source_path.resolve()))
+    target_root = _user_lut_root()
+    target_root.mkdir(parents=True, exist_ok=True)
+    target = target_root / source_path.name
+    if target.exists():
+        stem, suffix = source_path.stem, source_path.suffix
+        index = 2
+        while (target_root / f"{stem} ({index}){suffix}").exists():
+            index += 1
+        target = target_root / f"{stem} ({index}){suffix}"
+    shutil.copy2(source_path, target)
+    _load_cube.cache_clear()
+    return target.stem
+
 def apply_lut(image: np.ndarray, lut_id: str | None) -> np.ndarray:
     """Apply a 3D .cube LUT to BGR uint8 pixels; no additional effects."""
     if not lut_id:
@@ -70,9 +106,10 @@ def apply_lut(image: np.ndarray, lut_id: str | None) -> np.ndarray:
         raise ValueError("LUT expects an 8-bit, three-channel BGR image")
     if Path(lut_id).name != lut_id:
         raise ValueError("Invalid LUT identifier")
-    path = _lut_root() / (lut_id + ".cube")
-    if not path.is_file():
-        raise FileNotFoundError(f"LUT preset is missing: {path.name}")
+    matches = [p for p in _lut_paths() if p.stem.casefold() == lut_id.casefold()]
+    if not matches:
+        raise FileNotFoundError(f"LUT preset is missing: {lut_id}.cube")
+    path = matches[0]
     lut, dmin, dmax = _load_cube(str(path.resolve()))
     rgb = image[..., ::-1].astype(np.float32) / 255.0
     pos = np.clip((rgb - dmin) / (dmax - dmin), 0, 1) * (lut.shape[0] - 1)
