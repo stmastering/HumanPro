@@ -1030,6 +1030,7 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.style().polish(self.ai_toggle)
         self.ai_toggle.setText("AI-ретушь готова" if self.ai_requested else "Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
+        self.render()
         self.show_mask = False
         self.compare_button.setChecked(True)
         self.export_button.setEnabled(True)
