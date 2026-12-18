@@ -596,6 +596,9 @@ class HumanProWindow(QMainWindow):
         self.preview = ZoomableImageLabel()
         self.preview.body_frame_changed.connect(self._set_body_frame)
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
+        # Keep the internal status target for diagnostics, but do not show a
+        # permanent service strip in the user interface.
+        self.status.hide()
         self.queue_count = QLabel("0 ФОТО")
         self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;letter-spacing:1px;padding:3px 4px;")
         self.preview_frame = QWidget()
@@ -604,8 +607,8 @@ class HumanProWindow(QMainWindow):
         preview_layout.setSpacing(0)
         preview_layout.addWidget(self.preview)
         self.queue = BatchGrid()
-        self.queue.setMinimumHeight(148)
-        self.queue.setMaximumHeight(148)
+        self.queue.setMinimumHeight(178)
+        self.queue.setMaximumHeight(178)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.remove_requested.connect(self._remove_batch_photo)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
@@ -678,8 +681,10 @@ class HumanProWindow(QMainWindow):
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
-        top.setContentsMargins(2, 2, 2, 5)
-        top.setSpacing(8)
+        top.setContentsMargins(2, 0, 2, 2)
+        top.setSpacing(6)
+        for button in (self.open_button, self.export_button, self.run_button):
+            button.setStyleSheet("padding: 7px 13px; min-height: 18px;")
         # Keep the original wordmark styling; only make it clickable.
         self.brand_label = ClickableLabel(
             '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
@@ -744,7 +749,6 @@ class HumanProWindow(QMainWindow):
         self.export_progress.setFormat("Готово")
         self.export_progress.setMaximumHeight(18)
         layout.addWidget(self.export_progress)
-        layout.addWidget(self.status)
         root = QWidget()
         root.setLayout(layout)
         self.setCentralWidget(root)
