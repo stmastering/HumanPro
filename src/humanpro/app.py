@@ -296,12 +296,18 @@ class BatchWorker(QThread):
     photo_progress = Signal(str, int, str)
     finished_ok = Signal(int, int, str)
 
-    def __init__(self, files: list[Path], output_dir: Path, strengths: dict[str, int], preset_id: str | None = None) -> None:
+    def __init__(
+        self, files: list[Path], output_dir: Path, strengths: dict[str, int],
+        ai_enabled_paths: set[str], preset_id: str | None = None,
+        lut_strength: int = 100,
+    ) -> None:
         super().__init__()
         self.files = files
         self.output_dir = output_dir
         self.strengths = strengths
+        self.ai_enabled_paths = ai_enabled_paths
         self.preset_id = preset_id
+        self.lut_strength = lut_strength
         self._cancel_requested = False
 
     def cancel(self) -> None:
@@ -310,15 +316,7 @@ class BatchWorker(QThread):
     def run(self) -> None:
         succeeded = failed = 0
         masker = None
-        try:
-            masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
-            engine = get_abpn_engine()
-        except (RuntimeError, OSError, ValueError, cv2.error):
-            if masker is not None:
-                masker.close()
-            failed += len(self.files)
-            self.finished_ok.emit(0, failed, "failed: AI runtime unavailable")
-            return
+        engine = None
         self.output_dir.mkdir(parents=True, exist_ok=True)
         total = len(self.files)
         try:
@@ -332,27 +330,37 @@ class BatchWorker(QThread):
                     image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
-                    self.photo_progress.emit(str(source_path), 8, "Поиск лиц")
-                    mask, boxes = masker.mask_and_boxes(image)
-                    self.photo_progress.emit(str(source_path), 28, "Анализ кожи")
-                    if not boxes:
-                        raise RuntimeError("Лица не обнаружены")
-                    self.photo_progress.emit(str(source_path), 35, f"Найдено лиц: {len(boxes)}")
-                    strength = self.strengths.get(str(source_path.resolve()), 80)
-                    result = engine.retouch(
-                        image, mask, boxes, strength=strength / 100.0,
-                        progress=lambda done, count, source_path=source_path: self.photo_progress.emit(
-                            str(source_path), 35 + round(55 * done / count),
-                            f"Ретушь лица {done}/{count}",
-                        ),
-                    )
+                    result = image
+                    if str(source_path.resolve()) in self.ai_enabled_paths:
+                        self.photo_progress.emit(str(source_path), 8, "Поиск лиц")
+                        try:
+                            if masker is None:
+                                masker = FaceMasker(
+                                    download_asset("face_landmarker"),
+                                    download_asset("face_parsing"),
+                                )
+                            mask, boxes = masker.mask_and_boxes(image)
+                            if boxes:
+                                if engine is None:
+                                    engine = get_abpn_engine()
+                                self.photo_progress.emit(str(source_path), 28, "AI-ретушь")
+                                result = engine.retouch(
+                                    image, mask, boxes, strength=1.0,
+                                    progress=lambda done, count, source_path=source_path: self.photo_progress.emit(
+                                        str(source_path), 30 + round(60 * done / count),
+                                        f"AI-ретушь {done}/{count}",
+                                    ),
+                                )
+                            else:
+                                self.photo_progress.emit(str(source_path), 20, "Лицо не найдено • LUT продолжает работу")
+                        except (RuntimeError, OSError, ValueError, cv2.error) as exc:
+                            self.photo_progress.emit(str(source_path), 20, f"AI пропущен • {exc}")
                     if self.preset_id:
-                        self.photo_progress.emit(str(source_path), 94, "Применение LUT")
-                        result = apply_color_lut(result, self.preset_id)
+                        self.photo_progress.emit(str(source_path), 92, "Применение LUT")
+                        result = apply_color_lut(result, self.preset_id, self.lut_strength)
                     destination = self.output_dir / f"{source_path.stem}_AP.jpg"
-                    extension = destination.suffix.lower() or ".jpg"
                     success, encoded_output = cv2.imencode(
-                        extension, result, [cv2.IMWRITE_JPEG_QUALITY, 95]
+                        ".jpg", result, [cv2.IMWRITE_JPEG_QUALITY, 95]
                     )
                     if not success:
                         raise OSError("Could not encode output image")
@@ -415,13 +423,10 @@ class ExportWorker(QThread):
     failed = Signal(str)
 
     def __init__(
-        self,
-        image: np.ndarray,
-        destination: Path,
-        strength: int,
-        body_operations: list[dict[str, object]],
-        lock_background: bool,
-        preset_id: str | None = None,
+        self, image: np.ndarray, destination: Path, strength: int,
+        body_operations: list[dict[str, object]], lock_background: bool,
+        preset_id: str | None = None, retouch_enabled: bool = False,
+        lut_strength: int = 100,
     ) -> None:
         super().__init__()
         self.image = image
@@ -430,23 +435,33 @@ class ExportWorker(QThread):
         self.body_operations = body_operations
         self.lock_background = lock_background
         self.preset_id = preset_id
+        self.retouch_enabled = retouch_enabled
+        self.lut_strength = lut_strength
 
     def run(self) -> None:
         masker = None
         segmenter = None
         try:
-            self.progress.emit(5, "Поиск лиц")
-            masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
-            face_mask, boxes = masker.mask_and_boxes(self.image)
-            if not boxes:
-                raise RuntimeError("Лица не обнаружены")
-            self.progress.emit(30, "Анализ кожи")
-            result = get_abpn_engine().retouch(
-                self.image, face_mask, boxes, strength=self.strength / 100.0,
-                progress=lambda done, count: self.progress.emit(
-                    40 + round(45 * done / count), f"Ретушь лица {done}/{count}"
-                ),
-            )
+            result = self.image.copy()
+            if self.retouch_enabled:
+                self.progress.emit(5, "Поиск лиц")
+                try:
+                    masker = FaceMasker(
+                        download_asset("face_landmarker"), download_asset("face_parsing")
+                    )
+                    face_mask, boxes = masker.mask_and_boxes(self.image)
+                    if boxes:
+                        self.progress.emit(30, "AI-ретушь")
+                        result = get_abpn_engine().retouch(
+                            self.image, face_mask, boxes, strength=1.0,
+                            progress=lambda done, count: self.progress.emit(
+                                30 + round(55 * done / count), f"Ретушь лица {done}/{count}"
+                            ),
+                        )
+                    else:
+                        self.progress.emit(30, "Лицо не найдено • ретушь пропущена")
+                except (OSError, ValueError, RuntimeError, cv2.error) as exc:
+                    self.progress.emit(30, f"AI пропущен • {exc}")
             if self.body_operations:
                 segmenter = LiteRTPersonSegmenter(download_asset("selfie_segmentation"))
                 person_mask = prepare_person_mask(self.image, segmenter)
@@ -456,7 +471,7 @@ class ExportWorker(QThread):
                 )
             if self.preset_id:
                 self.progress.emit(90, "Применение LUT")
-                result = apply_color_lut(result, self.preset_id)
+                result = apply_color_lut(result, self.preset_id, self.lut_strength)
             self.progress.emit(95, "Сохранение файла")
             extension = self.destination.suffix.lower() or ".jpg"
             params = [cv2.IMWRITE_JPEG_QUALITY, 95] if extension in (".jpg", ".jpeg") else []
