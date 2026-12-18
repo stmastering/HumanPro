@@ -28,7 +28,7 @@ def decode_image(path: str | Path) -> np.ndarray:
                 if source.suffix.lower() in {".nef", ".nrw", ".raf"}:
                     try:
                         thumbnail = raw.extract_thumb()
-                    except Exception:
+                    except rawpy.LibRawError:
                         thumbnail = None
                     if thumbnail is not None and thumbnail.format == rawpy.ThumbFormat.JPEG:
                         encoded = np.frombuffer(thumbnail.data, dtype=np.uint8)
