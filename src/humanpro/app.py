@@ -61,7 +61,7 @@ def prepare_person_mask(image: np.ndarray, segmenter: LiteRTPersonSegmenter) -> 
     binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
     feather = max(3, (min(image.shape[:2]) // 160) | 1)
     return cv2.GaussianBlur(binary, (feather, feather), 0)
-RASTER_FILTER = "Photos (*.jpg *.jpeg *.tif *.tiff *.cr2 *.cr3 *.nef *.nrw)"
+RASTER_FILTER = "Photos (*.jpg *.jpeg *.tif *.tiff *.cr2 *.cr3 *.nef *.nrw *.raf)"
 
 
 
