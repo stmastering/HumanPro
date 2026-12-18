@@ -22,7 +22,7 @@ THUMBNAIL_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 PROGRESS_ROLE = int(Qt.ItemDataRole.UserRole) + 2
 PROGRESS_STATUS_ROLE = int(Qt.ItemDataRole.UserRole) + 3
 TILE_SIZE = QSize(124, 88)
-CELL_SIZE = QSize(136, 108)
+CELL_SIZE = QSize(136, 100)
 
 
 def collect_image_paths(paths: list[Path]) -> list[Path]:
@@ -116,7 +116,7 @@ class BatchGrid(QListWidget):
         self.setWordWrap(False)
         self.setItemDelegate(_FilmstripDelegate(self))
         self.setStyleSheet(
-            "QListWidget{background:#17191d;border:0;padding:4px 6px 3px;}"
+            "QListWidget{background:#17191d;border:0;padding:2px 6px 1px;}"
             "QListWidget::item{background:transparent;border:0;padding:0;}"
             "QListWidget::item:hover{background:transparent;}"
         )

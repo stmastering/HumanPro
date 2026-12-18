@@ -35,7 +35,7 @@ def test_square_photo_uses_fixed_filmstrip_tile():
 
 
 def test_filmstrip_cells_are_compact():
-    assert CELL_SIZE == QSize(136, 108)
+    assert CELL_SIZE == QSize(136, 100)
 
 
 def test_collect_image_paths_expands_nested_folders_and_filters_files(tmp_path):
