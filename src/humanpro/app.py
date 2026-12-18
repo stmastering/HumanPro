@@ -38,8 +38,8 @@ from humanpro.batch_grid import (
     collect_image_paths,
 )
 from humanpro.body_warp import apply_body_warp
-from humanpro.image_ops import blend_masked_preview
 from humanpro.image_io import decode_image
+from humanpro.image_ops import blend_masked_preview
 from humanpro.lut_engine import apply_lut as apply_color_lut
 from humanpro.lut_engine import import_lut, list_lut_groups
 from humanpro.model_manager import download_asset
@@ -955,7 +955,7 @@ class HumanProWindow(QMainWindow):
             path = self.batch_files[row]
             try:
                 image = decode_image(path)
-            except (OSError, cv2.error):
+            except (OSError, RuntimeError, ValueError, cv2.error):
                 image = None
             if image is None:
                 self.status.setText(f"Не удалось открыть: {path.name}")
