@@ -14,7 +14,14 @@ def _bundled_lut_root() -> Path:
         return Path(sys._MEIPASS) / "presets" / "luts"
     return Path(__file__).resolve().parents[2] / "presets" / "luts"
 
-def _user_lut_root() -> Path:
+def _application_lut_root() -> Path:
+    """Writable LUT folder beside the portable app; repository presets in development."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "presets" / "luts"
+    return Path(__file__).resolve().parents[2] / "presets" / "luts"
+
+
+def _legacy_user_lut_root() -> Path:
     if sys.platform == "win32":
         base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
     elif sys.platform == "darwin":
@@ -23,8 +30,9 @@ def _user_lut_root() -> Path:
         base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
     return base / "HumanPro" / "luts"
 
+
 def _lut_paths() -> list[Path]:
-    roots = (_bundled_lut_root(), _user_lut_root())
+    roots = (_bundled_lut_root(), _application_lut_root(), _legacy_user_lut_root())
     found: dict[str, Path] = {}
     for root in roots:
         if root.is_dir():
@@ -96,13 +104,13 @@ def _load_cube(path_text: str):
     return table, dmin, dmax
 
 def import_lut(source: str | Path) -> str:
-    """Validate and copy a user .cube LUT into the per-user preset directory."""
+    """Validate and copy a user .cube LUT beside the application executable."""
     import shutil
     source_path = Path(source)
     if source_path.suffix.lower() != ".cube" or not source_path.is_file():
         raise ValueError("Выберите существующий файл формата .cube")
     _load_cube(str(source_path.resolve()))
-    target_root = _user_lut_root()
+    target_root = _application_lut_root()
     target_root.mkdir(parents=True, exist_ok=True)
     target = target_root / source_path.name
     if target.exists():

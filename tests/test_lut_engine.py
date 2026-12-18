@@ -29,9 +29,10 @@ def test_import_lut_validates_and_copies(tmp_path, monkeypatch):
     source = tmp_path / 'my-look.cube'
     write_identity(source)
     target = tmp_path / 'user-luts'
-    monkeypatch.setattr(engine, '_user_lut_root', lambda: target)
+    monkeypatch.setattr(engine, '_application_lut_root', lambda: target)
     assert import_lut(source) == 'my-look'
     assert (target / 'my-look.cube').is_file()
+    assert engine._application_lut_root() == target
 
 
 def test_rejects_incomplete_lut(tmp_path):

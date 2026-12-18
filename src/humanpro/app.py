@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QFrame,
     QSlider,
     QSystemTrayIcon,
     QVBoxLayout,
@@ -676,8 +677,8 @@ class HumanProWindow(QMainWindow):
         self.open_button.setStyleSheet("padding: 7px 14px; min-height: 20px;")
         self.export_button.setObjectName("primaryExportButton")
         self.run_button.setObjectName("secondaryExportButton")
-        self.export_button.setFixedSize(126, 36)
-        self.run_button.setFixedSize(158, 36)
+        self.export_button.setFixedSize(110, 36)
+        self.run_button.setFixedSize(140, 36)
         self.export_button.setToolTip("Экспорт текущей фотографии")
         self.run_button.setToolTip("Экспорт всех фотографий из фотоленты")
         export_style = (
@@ -723,10 +724,13 @@ class HumanProWindow(QMainWindow):
         self.edit_panel.setFixedWidth(250)
         edit_layout = QVBoxLayout(self.edit_panel)
         edit_layout.setContentsMargins(8, 0, 0, 0)
-        edit_layout.setSpacing(6)
+        edit_layout.setSpacing(0)
         edit_layout.addWidget(retouch_group)
+        edit_layout.addSpacing(8)
+        self.compare_button.setFixedHeight(36)
         self.compare_button.setStyleSheet("padding: 7px 10px; font-weight: 700;")
         edit_layout.addWidget(self.compare_button)
+        edit_layout.addSpacing(8)
         edit_layout.addWidget(color_group)
         edit_layout.addStretch(1)
 
@@ -757,7 +761,12 @@ class HumanProWindow(QMainWindow):
         self.export_progress.setMaximumHeight(18)
         self.export_progress.hide()
         layout.addWidget(self.export_progress)
-        root = QWidget()
+        root = QFrame()
+        root.setObjectName("workspaceRoot")
+        root.setStyleSheet(
+            "QFrame#workspaceRoot { background:#17191D; border:1px solid #343A42; "
+            "border-radius:8px; }"
+        )
         root.setLayout(layout)
         self.setCentralWidget(root)
 
