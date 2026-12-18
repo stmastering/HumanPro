@@ -70,3 +70,8 @@ License/redistribution terms for these exact model weights and auxiliary files a
 - OpenCV: https://github.com/opencv/opencv — Apache-2.0.
 - Pillow: https://github.com/python-pillow/Pillow — HPND.
 - PySide6 Essentials: https://www.qt.io/licensing/ — LGPLv3/GPLv3/commercial terms; this build must ship the corresponding Qt notices and comply with the applicable LGPL obligations.
+
+
+## RAW decoding
+- `rawpy`: https://github.com/letmaik/rawpy — MIT; license text is included as `LICENSES/rawpy-MIT.txt`.
+- `LibRaw`: https://github.com/LibRaw/LibRaw — LGPL-2.1; license text is included as `LICENSES/LibRaw-LGPL-2.1.txt`. Used by rawpy to decode Canon and Nikon RAW files.
