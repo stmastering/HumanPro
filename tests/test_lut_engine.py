@@ -46,3 +46,19 @@ def test_rejects_1d_lut(tmp_path):
     path.write_text('LUT_1D_SIZE 2\n0 0 0\n1 1 1\n', encoding='utf-8')
     with pytest.raises(ValueError, match='1D LUTs'):
         _load_cube(str(path))
+
+
+def test_rgb_channels_are_applied_in_cube_order(tmp_path, monkeypatch):
+    import humanpro.lut_engine as engine
+    source = tmp_path / "red-invert.cube"
+    lines = ["LUT_3D_SIZE 2"]
+    for b in range(2):
+        for g in range(2):
+            for r in range(2):
+                lines.append(f"{1-r} {g} {b}")
+    source.write_text("\\n".join(lines), encoding="utf-8")
+    monkeypatch.setattr(engine, "_lut_paths", lambda: [source])
+    image = np.array([[[0, 0, 255], [255, 0, 0]]], dtype=np.uint8)
+    result = apply_lut(image, "red-invert")
+    expected = np.array([[[0, 0, 0], [255, 0, 255]]], dtype=np.uint8)
+    np.testing.assert_array_equal(result, expected)
