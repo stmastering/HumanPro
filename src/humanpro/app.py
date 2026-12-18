@@ -597,8 +597,8 @@ class HumanProWindow(QMainWindow):
         self.queue = BatchGrid()
         # Keep the filmstrip as a compact bottom strip, leaving the main
         # preview with most of the window height.
-        self.queue.setMinimumHeight(164)
-        self.queue.setMaximumHeight(164)
+        self.queue.setMinimumHeight(140)
+        self.queue.setMaximumHeight(140)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.remove_requested.connect(self._remove_batch_photo)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
@@ -680,20 +680,15 @@ class HumanProWindow(QMainWindow):
         self.run_button.setFixedSize(158, 36)
         self.export_button.setToolTip("Экспорт текущей фотографии")
         self.run_button.setToolTip("Экспорт всех фотографий из фотоленты")
-        self.export_button.setStyleSheet(
-            "QPushButton { background:#E98232; color:#17191D; border:1px solid #F29A50; "
-            "border-radius:9px; padding:7px 12px; font-size:12px; font-weight:700; }"
-            "QPushButton:hover { background:#F09345; border-color:#FFB36E; }"
-            "QPushButton:pressed { background:#C96D28; }"
-            "QPushButton:disabled { background:#49372B; color:#A88C77; border-color:#594333; }"
-        )
-        self.run_button.setStyleSheet(
-            "QPushButton { background:#292E35; color:#E8EBEF; border:1px solid #48515C; "
+        export_style = (
+            "QPushButton { background:#30353D; color:#E8EBEF; border:1px solid #48515C; "
             "border-radius:9px; padding:7px 12px; font-size:12px; font-weight:600; }"
-            "QPushButton:hover { background:#353C45; border-color:#687583; }"
-            "QPushButton:pressed { background:#414A55; }"
+            "QPushButton:hover { background:#3A414A; border-color:#687583; }"
+            "QPushButton:pressed { background:#252A30; border-color:#59616C; }"
             "QPushButton:disabled { background:#22252A; color:#69717B; border-color:#30343B; }"
         )
+        self.export_button.setStyleSheet(export_style)
+        self.run_button.setStyleSheet(export_style)
         # Keep the original wordmark styling; only make it clickable.
         self.brand_label = ClickableLabel(
             '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
@@ -752,12 +747,7 @@ class HumanProWindow(QMainWindow):
         layout.setSpacing(8)
         layout.addLayout(top)
         layout.addLayout(center, 1)
-        queue_header = QHBoxLayout()
-        queue_header.setContentsMargins(4, 2, 4, 0)
-        queue_header.setSpacing(6)
-        queue_header.addWidget(self.queue_count)
-        queue_header.addStretch(1)
-        layout.addLayout(queue_header)
+        self.queue_count.hide()
         layout.addWidget(self.queue)
         self.export_progress = QProgressBar()
         self.export_progress.setRange(0, 100)
@@ -934,7 +924,7 @@ class HumanProWindow(QMainWindow):
                 continue
             item.setData(THUMBNAIL_ROLE, QPixmap.fromImage(image))
             tile_size = thumbnail_tile_size(width, height)
-            item.setSizeHint(QSize(tile_size.width() + 12, 158))
+            item.setSizeHint(QSize(tile_size.width() + 12, CELL_SIZE.height()))
             self.queue.viewport().update(self.queue.visualItemRect(item))
             break
 

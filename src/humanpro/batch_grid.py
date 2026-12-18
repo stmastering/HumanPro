@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QImageReader, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPainterPath, QPen, QPixmap
 
 from humanpro.image_io import RAW_SUFFIXES, decode_image
 from PySide6.QtWidgets import (
@@ -21,8 +21,8 @@ SUPPORTED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".tif", ".tiff", *RAW_SUFFIXES}
 THUMBNAIL_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 PROGRESS_ROLE = int(Qt.ItemDataRole.UserRole) + 2
 PROGRESS_STATUS_ROLE = int(Qt.ItemDataRole.UserRole) + 3
-TILE_SIZE = QSize(210, 140)
-CELL_SIZE = QSize(226, 156)
+TILE_SIZE = QSize(124, 88)
+CELL_SIZE = QSize(136, 108)
 
 
 def collect_image_paths(paths: list[Path]) -> list[Path]:
@@ -109,14 +109,14 @@ class BatchGrid(QListWidget):
         self.setDropIndicatorShown(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
-        self.setSpacing(10)
+        self.setSpacing(6)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setWordWrap(False)
         self.setItemDelegate(_FilmstripDelegate(self))
         self.setStyleSheet(
-            "QListWidget{background:#17191d;border:0;padding:5px 8px 7px;}"
+            "QListWidget{background:#17191d;border:0;padding:4px 6px 6px;}"
             "QListWidget::item{background:transparent;border:0;padding:0;}"
             "QListWidget::item:hover{background:transparent;}"
         )
@@ -145,8 +145,9 @@ class BatchGrid(QListWidget):
         item = self.itemAt(event.position().toPoint())
         if item is not None and event.button() == Qt.MouseButton.LeftButton:
             rect = self.visualItemRect(item)
-            close_rect = QRect(rect.right() - 29, rect.top() + 4, 23, 23)
-            if close_rect.contains(event.position().toPoint()):
+            card = rect.adjusted(4, 3, -4, -3)
+            close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
+            if close_rect.adjusted(-3, -3, 3, 3).contains(event.position().toPoint()):
                 self.remove_requested.emit(str(item.data(Qt.ItemDataRole.UserRole)))
                 event.accept()
                 return
@@ -198,7 +199,7 @@ class _FilmstripDelegate(QStyledItemDelegate):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(card_path)
 
-        image_area = card.adjusted(6, 6, -6, -25)
+        image_area = card.adjusted(5, 5, -5, -5)
         if isinstance(pixmap, QPixmap) and not pixmap.isNull():
             target = pixmap.size()
             target.scale(image_area.size(), Qt.AspectRatioMode.KeepAspectRatio)
@@ -215,20 +216,6 @@ class _FilmstripDelegate(QStyledItemDelegate):
             placeholder.addRoundedRect(image_area.toRectF(), 7, 7)
             painter.fillPath(placeholder, QColor("#171a1f"))
 
-        filename = str(index.data(Qt.ItemDataRole.UserRole) or "")
-        filename = filename.replace("\\\\", "/").rsplit("/", 1)[-1]
-        painter.setPen(QColor("#e2e6eb" if selected else "#aab2bc"))
-        font = painter.font()
-        font.setPointSize(8)
-        font.setWeight(QFont.Weight.DemiBold if selected else QFont.Weight.Normal)
-        painter.setFont(font)
-        footer = card.adjusted(9, card.height() - 21, -32, -3)
-        painter.drawText(
-            footer,
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            painter.fontMetrics().elidedText(filename, Qt.TextElideMode.ElideMiddle, footer.width()),
-        )
-
         progress = index.data(PROGRESS_ROLE)
         if isinstance(progress, int) and progress >= 0:
             bar = QRect(card.left() + 8, card.bottom() - 5, card.width() - 16, 3)
@@ -241,10 +228,11 @@ class _FilmstripDelegate(QStyledItemDelegate):
                 painter.setBrush(QColor("#35c6a5" if progress == 100 else "#e9853a"))
                 painter.drawRoundedRect(fill, 2, 2)
 
-        close_rect = QRect(card.right() - 25, card.top() + 5, 19, 19)
-        painter.setPen(QPen(QColor("#ffffff"), 1))
-        painter.setBrush(QColor(20, 23, 28, 220))
-        painter.drawEllipse(close_rect)
-        painter.setPen(QColor("#f1f3f5"))
-        painter.drawText(close_rect, Qt.AlignmentFlag.AlignCenter, "×")
+        if hovered or selected:
+            close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
+            painter.setPen(QPen(QColor("#ffffff"), 1))
+            painter.setBrush(QColor(20, 23, 28, 220))
+            painter.drawEllipse(close_rect)
+            painter.setPen(QColor("#f1f3f5"))
+            painter.drawText(close_rect, Qt.AlignmentFlag.AlignCenter, "×")
         painter.restore()

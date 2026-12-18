@@ -8,6 +8,7 @@ from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QListView, QListWidgetItem
 
 from humanpro.batch_grid import (
+    CELL_SIZE,
     THUMBNAIL_ROLE,
     BatchGrid,
     collect_image_paths,
@@ -22,15 +23,19 @@ def qt_app():
 
 
 def test_portrait_photo_uses_fixed_filmstrip_tile():
-    assert thumbnail_tile_size(1200, 1800) == QSize(210, 140)
+    assert thumbnail_tile_size(1200, 1800) == QSize(124, 88)
 
 
 def test_landscape_photo_uses_fixed_filmstrip_tile():
-    assert thumbnail_tile_size(1800, 1200) == QSize(210, 140)
+    assert thumbnail_tile_size(1800, 1200) == QSize(124, 88)
 
 
 def test_square_photo_uses_fixed_filmstrip_tile():
-    assert thumbnail_tile_size(1200, 1200) == QSize(210, 140)
+    assert thumbnail_tile_size(1200, 1200) == QSize(124, 88)
+
+
+def test_filmstrip_cells_are_compact():
+    assert CELL_SIZE == QSize(136, 108)
 
 
 def test_collect_image_paths_expands_nested_folders_and_filters_files(tmp_path):
@@ -62,7 +67,7 @@ def test_filmstrip_paints_thumbnail_from_item_data(qt_app):
     queue = BatchGrid()
     queue.resize(760, 190)
     item = QListWidgetItem()
-    item.setSizeHint(QSize(226, 156))
+    item.setSizeHint(CELL_SIZE)
     queue.addItem(item)
     pixmap = QPixmap(80, 60)
     pixmap.fill(Qt.GlobalColor.red)
