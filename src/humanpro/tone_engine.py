@@ -86,7 +86,7 @@ def estimate_auto_temperature(image: np.ndarray) -> int:
     pixels = sample[valid]
     if pixels.shape[0] < 32:
         pixels = sample.reshape(-1, 3)
-    blue, green, red = np.percentile(pixels, 50, axis=0)
+    blue, _green, red = np.percentile(pixels, 50, axis=0)
     if blue <= 1 or red <= 1:
         return 0
     correction = np.log(float(blue) / float(red)) / 0.44 * 100.0

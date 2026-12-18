@@ -124,7 +124,6 @@ def test_thumbnail_worker_reads_and_emits_real_image(qt_app, tmp_path):
 
 
 def test_ctrl_click_toggles_photo_check_state(qt_app, tmp_path):
-    from PySide6.QtCore import QPoint
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QListWidgetItem
 
@@ -171,7 +170,7 @@ def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(q
     assert items[0].isSelected() and items[1].isSelected()
     assert all(item.checkState() == Qt.CheckState.Unchecked for item in items)
 
-    check_point = first_rect.adjusted(4, 3, -4, -3).topLeft() + __import__("PySide6.QtCore", fromlist=["QPoint"]).QPoint(16, 16)
+    check_point = first_rect.center()
     QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
     assert all(item.checkState() == Qt.CheckState.Checked for item in items)
 
