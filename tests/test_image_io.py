@@ -13,7 +13,7 @@ def test_canon_and_nikon_raw_suffixes_are_supported():
 
 
 def test_raw_decode_uses_camera_white_balance_and_returns_bgr(tmp_path, monkeypatch):
-    path = tmp_path / "portrait.NEF"
+    path = tmp_path / "portrait.CR2"
     path.write_bytes(b"raw")
     rgb = np.array([[[255, 0, 0], [0, 0, 255]]], dtype=np.uint8)
 
