@@ -595,8 +595,10 @@ class HumanProWindow(QMainWindow):
         preview_layout.setSpacing(0)
         preview_layout.addWidget(self.preview)
         self.queue = BatchGrid()
-        self.queue.setMinimumHeight(156)
-        self.queue.setMaximumHeight(156)
+        # Keep the filmstrip as a compact bottom strip, leaving the main
+        # preview with most of the window height.
+        self.queue.setMinimumHeight(170)
+        self.queue.setMaximumHeight(170)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.remove_requested.connect(self._remove_batch_photo)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
@@ -695,6 +697,8 @@ class HumanProWindow(QMainWindow):
         top.addWidget(self.brand_label)
         top.addWidget(self.open_button)
         top.addStretch(1)
+        top.addWidget(self.export_button)
+        top.addWidget(self.run_button)
 
         retouch_group = QGroupBox("Ретушь")
         retouch_layout = QVBoxLayout(retouch_group)
@@ -715,8 +719,6 @@ class HumanProWindow(QMainWindow):
         edit_layout = QVBoxLayout(self.edit_panel)
         edit_layout.setContentsMargins(8, 0, 0, 0)
         edit_layout.setSpacing(6)
-        edit_layout.addWidget(self.export_button)
-        edit_layout.addWidget(self.run_button)
         edit_layout.addWidget(retouch_group)
         self.compare_button.setStyleSheet("padding: 7px 10px; font-weight: 700;")
         edit_layout.addWidget(self.compare_button)
