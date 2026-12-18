@@ -634,6 +634,9 @@ class HumanProWindow(QMainWindow):
         self.preview_timer.setInterval(25)
         self.preview_timer.timeout.connect(self.render)
         self.settings = QSettings("AP", "Auto-Portraits")
+        saved_output_dir = self.settings.value("export_directory", "")
+        if saved_output_dir:
+            self.output_dir = Path(str(saved_output_dir))
         self.photo_strengths: dict[str, int] = {}
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
@@ -1021,7 +1024,7 @@ class HumanProWindow(QMainWindow):
         self.lut_strength.blockSignals(True)
         self.lut_strength.setValue(int(photo_settings.get("lut_strength", 100)))
         self.lut_strength.blockSignals(False)
-        self.ai_requested = bool(photo_settings.get("ai_requested", False))
+        self.ai_requested = False
         self.ai_toggle.setProperty("applied", False)
         self.ai_toggle.style().unpolish(self.ai_toggle)
         self.ai_toggle.style().polish(self.ai_toggle)
@@ -1190,15 +1193,18 @@ class HumanProWindow(QMainWindow):
         self._save_current_photo_settings()
         self._quiesce_preview_workers()
         self._set_busy(True)
-        photo_lut_settings = {
-            str(path.resolve()): (
-                self._get_photo_settings(path).get("lut_id"),
-                int(self._get_photo_settings(path).get("lut_strength", 100)),
+        photo_lut_settings = {}
+        batch_photo_strengths = dict(self.photo_strengths)
+        for path in self.batch_files:
+            saved = self._get_photo_settings(path)
+            photo_lut_settings[str(path.resolve())] = (
+                saved.get("lut_id"), int(saved.get("lut_strength", 100))
             )
-            for path in self.batch_files
-        }
+            batch_photo_strengths.setdefault(
+                str(path.resolve()), int(saved.get("retouch_strength", 80))
+            )
         self.worker = BatchWorker(
-            self.batch_files.copy(), self.output_dir, dict(self.photo_strengths),
+            self.batch_files.copy(), self.output_dir, batch_photo_strengths,
             set(self.ai_enabled_paths), self.preset_combo.currentData(),
             self.lut_strength.value(), photo_lut_settings,
         )
@@ -1407,7 +1413,6 @@ class HumanProWindow(QMainWindow):
             "retouch_strength": self.strength.value(),
             "lut_id": self.preset_combo.currentData(),
             "lut_strength": self.lut_strength.value(),
-            "ai_requested": self.ai_requested,
         })
         self.settings.sync()
 
