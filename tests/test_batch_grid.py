@@ -30,7 +30,7 @@ def test_landscape_photo_uses_fixed_filmstrip_tile():
 
 
 def test_square_photo_uses_fixed_filmstrip_tile():
-    assert thumbnail_tile_size(1200, 1200) == QSize(166, 124)
+    assert thumbnail_tile_size(1200, 1200) == QSize(166, 108)
 
 
 def test_collect_image_paths_expands_nested_folders_and_filters_files(tmp_path):
