@@ -637,6 +637,7 @@ class HumanProWindow(QMainWindow):
         self.lut_strength = QSlider(Qt.Orientation.Horizontal)
         self.lut_strength.setRange(0, 100)
         self.lut_strength.setValue(100)
+        self.lut_strength.setEnabled(False)
         self.lut_strength.valueChanged.connect(self._schedule_render)
         self.preset_combo = QComboBox()
         self.preset_combo.addItem("Без LUT", None)
@@ -861,6 +862,7 @@ class HumanProWindow(QMainWindow):
         self.preview_original = None
         self.preview_result = None
         self.preset_combo.setEnabled(False)
+        self.lut_strength.setEnabled(False)
         self.preview_mask = None
         self.preview_boxes = []
         self.preview_person_mask = None
@@ -1208,6 +1210,7 @@ class HumanProWindow(QMainWindow):
             button.setEnabled(not busy)
         self.queue.setEnabled(not busy)
         self.preset_combo.setEnabled(not busy and self.original is not None)
+        self.lut_strength.setEnabled(not busy and self.original is not None)
         self.run_button.setEnabled(
             not busy and bool(self.batch_files) and self.output_dir is not None
         )
@@ -1438,6 +1441,7 @@ class HumanProWindow(QMainWindow):
         self.export_button.setEnabled(False)
         self.run_button.setEnabled(False)
         self.strength.setEnabled(False)
+        self.lut_strength.setEnabled(False)
         self.ai_toggle.setEnabled(False)
         self.body_toggle.setEnabled(False)
         self.body_strength.setEnabled(False)
