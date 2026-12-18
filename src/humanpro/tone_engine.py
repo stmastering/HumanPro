@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import numpy as np
 
-
 DEFAULT_POINTS = ((0.0, 0.0), (1.0, 1.0))
 CHANNELS = ("master", "red", "green", "blue")
 
