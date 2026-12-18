@@ -660,6 +660,8 @@ class HumanProWindow(QMainWindow):
         self.preset_combo.setEnabled(False)
         self.preset_combo.currentIndexChanged.connect(self._preset_changed)
 
+        self.select_all_button = QPushButton("Выбрать все")
+        self.select_all_button.clicked.connect(self._toggle_select_all)
         self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
         self.compare_button = QPushButton("До / После")
@@ -705,6 +707,7 @@ class HumanProWindow(QMainWindow):
         self.brand_label.clicked.connect(self.show_about)
         top.addWidget(self.brand_label)
         top.addWidget(self.open_button)
+        top.addWidget(self.select_all_button)
         top.addStretch(1)
         top.addWidget(self.export_button)
         top.addWidget(self.run_button)
@@ -879,6 +882,8 @@ class HumanProWindow(QMainWindow):
 
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, str(path))
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
             item.setSizeHint(CELL_SIZE)
             self.queue.addItem(item)
 
