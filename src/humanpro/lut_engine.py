@@ -29,12 +29,26 @@ def _lut_paths() -> list[Path]:
                 found.setdefault(path.stem.casefold(), path)
     return list(found.values())
 
-def list_lut_presets() -> list[tuple[str, str]]:
-    result = []
+def list_lut_groups() -> list[tuple[str, list[tuple[str, str]]]]:
+    groups: dict[str, list[tuple[str, str]]] = {
+        "Film & Mono": [], "Wedding": [], "Отдельные пресеты": []
+    }
     for path in _lut_paths():
+        stem = path.stem.casefold()
+        folder = path.parent.name.casefold()
+        if folder in {"film_mono", "film-and-mono"} or any(x in stem for x in ("stock", "portrait_400", "reversal", "expired", "home_movie", "mono_")):
+            group = "Film & Mono"
+        elif folder == "wedding" or "wedding" in stem or stem.startswith("daedal_"):
+            group = "Wedding"
+        else:
+            group = "Отдельные пресеты"
         label = re.sub(r"[_-]+", " ", path.stem).strip().title()
-        result.append((path.stem, label))
-    return sorted(result, key=lambda item: item[1].casefold())
+        groups[group].append((path.stem, label))
+    return [(name, sorted(items, key=lambda item: item[1].casefold())) for name, items in groups.items() if items]
+
+
+def list_lut_presets() -> list[tuple[str, str]]:
+    return [item for _, items in list_lut_groups() for item in items]
 
 @lru_cache(maxsize=64)
 def _load_cube(path_text: str):
