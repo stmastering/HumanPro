@@ -22,7 +22,7 @@ def qt_app():
 
 
 def test_portrait_photo_uses_fixed_filmstrip_tile():
-    assert thumbnail_tile_size(1200, 1800) == QSize(166, 124)
+    assert thumbnail_tile_size(1200, 1800) == QSize(166, 108)
 
 
 def test_landscape_photo_uses_fixed_filmstrip_tile():
@@ -38,11 +38,13 @@ def test_collect_image_paths_expands_nested_folders_and_filters_files(tmp_path):
     nested = root / "nested"
     nested.mkdir(parents=True)
     first = root / "01.jpg"
-    second = nested / "02.PNG"
+    second = nested / "02.NEF"
     ignored = nested / "notes.txt"
+    unsupported = nested / "preview.png"
     first.write_bytes(b"photo")
     second.write_bytes(b"photo")
     ignored.write_text("not an image", encoding="utf-8")
+    unsupported.write_bytes(b"not included")
 
     assert collect_image_paths([root]) == [first, second]
 
@@ -60,7 +62,7 @@ def test_filmstrip_paints_thumbnail_from_item_data(qt_app):
     queue = BatchGrid()
     queue.resize(700, 166)
     item = QListWidgetItem()
-    item.setSizeHint(QSize(182, 140))
+    item.setSizeHint(QSize(182, 124))
     queue.addItem(item)
     pixmap = QPixmap(80, 60)
     pixmap.fill(Qt.GlobalColor.red)
