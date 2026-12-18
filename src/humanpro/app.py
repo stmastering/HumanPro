@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
     QGroupBox,
+    QInputDialog,
     QHBoxLayout,
     QLabel,
     QListWidgetItem,
@@ -1010,6 +1011,91 @@ class HumanProWindow(QMainWindow):
         self.thumbnail_workers = [
             worker for worker in self.thumbnail_workers if worker.isRunning()
         ]
+
+    def _selection_changed(self, *_: object) -> None:
+        checked = sum(
+            self.queue.item(row).checkState() == Qt.CheckState.Checked
+            for row in range(self.queue.count())
+        )
+        self.select_all_button.setText(
+            "Снять выделение" if checked == self.queue.count() and checked else "Выбрать все"
+        )
+        self.apply_look_button.setEnabled(checked > 0 and bool(self.global_presets))
+        self._highlight_queue_selection()
+
+    def _toggle_select_all(self) -> None:
+        select_all = any(
+            self.queue.item(row).checkState() != Qt.CheckState.Checked
+            for row in range(self.queue.count())
+        )
+        state = Qt.CheckState.Checked if select_all else Qt.CheckState.Unchecked
+        self.queue.blockSignals(True)
+        try:
+            for row in range(self.queue.count()):
+                self.queue.item(row).setCheckState(state)
+        finally:
+            self.queue.blockSignals(False)
+        self._selection_changed()
+
+    def _curves_changed(self, *_: object) -> None:
+        self._save_current_photo_settings()
+        self._schedule_render()
+
+    def _white_balance_changed(self, *_: object) -> None:
+        self._save_current_photo_settings()
+        self._schedule_render()
+
+    def _save_global_preset(self) -> None:
+        name, accepted = QInputDialog.getText(self, "Сохранить пресет", "Название пресета:")
+        name = name.strip()
+        if not accepted or not name:
+            return
+        self._save_current_photo_settings()
+        self.global_presets[name] = {
+            "temperature": self.temperature_slider.value(),
+            "tint": self.tint_slider.value(),
+            "curves": self.curve_widget.get_curves(),
+            "lut_id": self.preset_combo.currentData(),
+            "lut_strength": self.lut_strength.value(),
+        }
+        self.settings.setValue("global_presets", self.global_presets)
+        self.settings.sync()
+        self._selection_changed()
+
+    def _apply_global_preset_to_checked(self) -> None:
+        if not self.global_presets:
+            return
+        names = sorted(self.global_presets)
+        name, accepted = QInputDialog.getItem(
+            self, "Применить пресет", "Выберите пресет:", names, 0, False
+        )
+        if not accepted or name not in self.global_presets:
+            return
+        preset = self.global_presets[name]
+        for row in range(self.queue.count()):
+            item = self.queue.item(row)
+            if item.checkState() != Qt.CheckState.Checked:
+                continue
+            path = Path(str(item.data(Qt.ItemDataRole.UserRole)))
+            saved = self._get_photo_settings(path)
+            saved.update({
+                "temperature": int(preset.get("temperature", 0)),
+                "tint": int(preset.get("tint", 0)),
+                "curves": preset.get("curves", {}),
+                "lut_id": preset.get("lut_id"),
+                "lut_strength": int(preset.get("lut_strength", 100)),
+            })
+            self.settings.setValue(self._photo_settings_key(path), saved)
+        self.settings.sync()
+        if self.image_path is not None:
+            current_key = str(self.image_path.resolve())
+            if any(
+                str(Path(str(self.queue.item(row).data(Qt.ItemDataRole.UserRole))).resolve()) == current_key
+                and self.queue.item(row).checkState() == Qt.CheckState.Checked
+                for row in range(self.queue.count())
+            ):
+                self._load_current_photo_settings()
+                self.render()
 
     def _highlight_queue_selection(self, *_: object) -> None:
         self.queue.viewport().update()
