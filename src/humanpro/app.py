@@ -529,7 +529,7 @@ class HumanProWindow(QMainWindow):
         self.tray_icon: QSystemTrayIcon | None = None
         self._setup_tray_icon()
         self.resize(1240, 800)
-        self.setMinimumSize(900, 720)
+        self.setMinimumSize(900, 600)
         self.setAcceptDrops(True)
         self.original: np.ndarray | None = None
         self.preview_original: np.ndarray | None = None
@@ -607,8 +607,8 @@ class HumanProWindow(QMainWindow):
         preview_layout.setSpacing(0)
         preview_layout.addWidget(self.preview)
         self.queue = BatchGrid()
-        self.queue.setMinimumHeight(178)
-        self.queue.setMaximumHeight(178)
+        self.queue.setMinimumHeight(126)
+        self.queue.setMaximumHeight(146)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.remove_requested.connect(self._remove_batch_photo)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
@@ -673,20 +673,20 @@ class HumanProWindow(QMainWindow):
         self.compare_button.setCheckable(True)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
-        self.export_button = QPushButton("Экспорт фото")
+        self.export_button = QPushButton("Экспортировать")
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
-        self.run_button = QPushButton("Экспорт всех")
+        self.run_button = QPushButton("Экспортировать все")
         self.run_button.clicked.connect(self.run_batch)
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
         top.setContentsMargins(2, 0, 2, 2)
         top.setSpacing(6)
-        self.open_button.setStyleSheet("padding: 7px 13px; min-height: 18px;")
-        for button in (self.export_button, self.run_button):
-            button.setFixedWidth(112)
-            button.setStyleSheet("padding: 5px 5px; min-height: 18px; font-size: 11px;")
+        self.open_button.setText("＋  Открыть фотографии")
+        self.open_button.setStyleSheet("background:#2C3036; padding:9px 14px;")
+        self.export_button.setStyleSheet("background:#F28A35; color:#17191D; border:0; padding:9px 16px;")
+        self.run_button.setStyleSheet("background:#2C3036; padding:9px 13px;")
         # Keep the original wordmark styling; only make it clickable.
         self.brand_label = ClickableLabel(
             '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
