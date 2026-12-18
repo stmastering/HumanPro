@@ -5,7 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QImageReader, QPainter, QPen, QPixmap
+from PySide6.QtGui import QImage, QImageReader, QPainter, QPen, QPixmap
+
+from humanpro.image_io import RAW_SUFFIXES, decode_image
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QListView,
@@ -15,12 +17,12 @@ from PySide6.QtWidgets import (
     QStyleOptionViewItem,
 )
 
-SUPPORTED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}
+SUPPORTED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".tif", ".tiff", *RAW_SUFFIXES}
 THUMBNAIL_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 PROGRESS_ROLE = int(Qt.ItemDataRole.UserRole) + 2
 PROGRESS_STATUS_ROLE = int(Qt.ItemDataRole.UserRole) + 3
-TILE_SIZE = QSize(166, 124)
-CELL_SIZE = QSize(182, 140)
+TILE_SIZE = QSize(166, 108)
+CELL_SIZE = QSize(182, 124)
 
 
 def collect_image_paths(paths: list[Path]) -> list[Path]:
@@ -61,9 +63,18 @@ class ThumbnailWorker(QThread):
     def run(self) -> None:
         for path in self.paths:
             try:
-                reader = QImageReader(str(path))
-                reader.setAutoTransform(True)
-                source = reader.read()
+                if path.suffix.lower() in RAW_SUFFIXES:
+                    bgr = decode_image(path)
+                    rgb = bgr[..., ::-1].copy()
+                    height, width = rgb.shape[:2]
+                    source = QImage(
+                        rgb.data, width, height, int(rgb.strides[0]),
+                        QImage.Format.Format_RGB888,
+                    ).copy()
+                else:
+                    reader = QImageReader(str(path))
+                    reader.setAutoTransform(True)
+                    source = reader.read()
                 if source.isNull():
                     continue
                 width, height = source.width(), source.height()
