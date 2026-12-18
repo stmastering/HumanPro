@@ -454,7 +454,7 @@ class ExportWorker(QThread):
                 )
             if self.preset_id:
                 self.progress.emit(90, "Применение LUT")
-                result = apply_agx_preset(result, self.preset_id)
+                result = apply_color_lut(result, self.preset_id)
             self.progress.emit(95, "Сохранение файла")
             extension = self.destination.suffix.lower() or ".jpg"
             params = [cv2.IMWRITE_JPEG_QUALITY, 95] if extension in (".jpg", ".jpeg") else []
