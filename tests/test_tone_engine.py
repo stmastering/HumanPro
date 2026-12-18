@@ -39,3 +39,21 @@ def test_white_balance_keeps_valid_uint8(temperature, tint):
     result = apply_white_balance(image, temperature, tint)
     assert result.dtype == np.uint8 and result.shape == image.shape
     assert result.min() >= 0 and result.max() <= 255
+
+
+def test_auto_white_balance_neutralises_warm_midtones():
+    from humanpro.tone_engine import estimate_auto_temperature
+
+    image = np.full((40, 40, 3), (90, 110, 150), dtype=np.uint8)
+    value = estimate_auto_temperature(image)
+    assert value < 0
+    corrected = apply_white_balance(image, value)
+    assert corrected[..., 2].mean() < image[..., 2].mean()
+    assert corrected[..., 0].mean() > image[..., 0].mean()
+
+
+def test_auto_white_balance_returns_neutral_for_gray():
+    from humanpro.tone_engine import estimate_auto_temperature
+
+    image = np.full((40, 40, 3), 128, dtype=np.uint8)
+    assert estimate_auto_temperature(image) == 0

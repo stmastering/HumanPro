@@ -447,7 +447,7 @@ class ExportWorker(QThread):
         body_operations: list[dict[str, object]], lock_background: bool,
         preset_id: str | None = None, retouch_enabled: bool = False,
         lut_strength: int = 100,
-        tone_settings: tuple[int, int, dict] = (0, 0, {}),
+        tone_settings: int = 0,
     ) -> None:
         super().__init__()
         self.image = image
@@ -1411,9 +1411,7 @@ class HumanProWindow(QMainWindow):
             photo_lut_settings[str(path.resolve())] = (
                 saved.get("lut_id"), int(saved.get("lut_strength", 100))
             )
-            photo_tone_settings[str(path.resolve())] = (
-                int(saved.get("temperature", 0)),
-            )
+            photo_tone_settings[str(path.resolve())] = int(saved.get("temperature", 0))
             batch_photo_strengths.setdefault(
                 str(path.resolve()), int(saved.get("retouch_strength", 80))
             )

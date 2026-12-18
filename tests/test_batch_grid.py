@@ -121,3 +121,26 @@ def test_thumbnail_worker_reads_and_emits_real_image(qt_app, tmp_path):
     assert not thumbnail.isNull()
     assert (width, height) == (320, 240)
     assert not QPixmap.fromImage(thumbnail).isNull()
+
+
+def test_ctrl_click_toggles_photo_check_state(qt_app, tmp_path):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QListWidgetItem
+
+    queue = BatchGrid()
+    queue.resize(300, 140)
+    item = QListWidgetItem()
+    item.setData(Qt.ItemDataRole.UserRole, str(tmp_path / "photo.jpg"))
+    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+    item.setCheckState(Qt.CheckState.Unchecked)
+    item.setSizeHint(CELL_SIZE)
+    queue.addItem(item)
+    queue.show()
+    qt_app.processEvents()
+    rect = queue.visualItemRect(item)
+    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, rect.center())
+    assert item.checkState() == Qt.CheckState.Checked
+    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, rect.center())
+    assert item.checkState() == Qt.CheckState.Unchecked
+    queue.close()
