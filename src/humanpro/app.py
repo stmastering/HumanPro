@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QSettings, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -300,6 +301,7 @@ class BatchWorker(QThread):
         self, files: list[Path], output_dir: Path, strengths: dict[str, int],
         ai_enabled_paths: set[str], preset_id: str | None = None,
         lut_strength: int = 100,
+        photo_lut_settings: dict[str, tuple[str | None, int]] | None = None,
     ) -> None:
         super().__init__()
         self.files = files
@@ -308,6 +310,7 @@ class BatchWorker(QThread):
         self.ai_enabled_paths = ai_enabled_paths
         self.preset_id = preset_id
         self.lut_strength = lut_strength
+        self.photo_lut_settings = photo_lut_settings or {}
         self._cancel_requested = False
 
     def cancel(self) -> None:
@@ -356,9 +359,12 @@ class BatchWorker(QThread):
                                 self.photo_progress.emit(str(source_path), 20, "Лицо не найдено • LUT продолжает работу")
                         except (RuntimeError, OSError, ValueError, cv2.error) as exc:
                             self.photo_progress.emit(str(source_path), 20, f"AI пропущен • {exc}")
-                    if self.preset_id:
+                    lut_id, lut_amount = self.photo_lut_settings.get(
+                        str(source_path.resolve()), (self.preset_id, self.lut_strength)
+                    )
+                    if lut_id:
                         self.photo_progress.emit(str(source_path), 92, "Применение LUT")
-                        result = apply_color_lut(result, self.preset_id, self.lut_strength)
+                        result = apply_color_lut(result, lut_id, lut_amount)
                     destination = self.output_dir / f"{source_path.stem}_AP.jpg"
                     success, encoded_output = cv2.imencode(
                         ".jpg", result, [cv2.IMWRITE_JPEG_QUALITY, 95]
@@ -572,6 +578,8 @@ class HumanProWindow(QMainWindow):
                 background: #e8792e; color: #ffffff; border: 1px solid #f39a58;
             }
             QPushButton:checked:hover { background: #f0873e; }
+            QPushButton[applied="true"] { background: #e8792e; color: #ffffff; border: 1px solid #f39a58; }
+            QPushButton[applied="true"]:hover { background: #f0873e; }
             QPushButton:disabled {
                 color: #777777; background: #303030; border-color: #393939;
             }
@@ -625,20 +633,24 @@ class HumanProWindow(QMainWindow):
         self.preview_timer.setSingleShot(True)
         self.preview_timer.setInterval(25)
         self.preview_timer.timeout.connect(self.render)
+        self.settings = QSettings("AP", "Auto-Portraits")
         self.photo_strengths: dict[str, int] = {}
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
         self.strength.setValue(80)
+        self.strength.setTracking(False)
         self.strength.valueChanged.connect(self._strength_changed)
         self.ai_toggle = QPushButton("Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
         self.ai_toggle.setToolTip("Запустить нейросетевую ретушь только по нажатию")
+        self.ai_toggle.setProperty("applied", False)
         self.ai_toggle.clicked.connect(lambda: self._toggle_ai(True))
         self.lut_strength = QSlider(Qt.Orientation.Horizontal)
         self.lut_strength.setRange(0, 100)
         self.lut_strength.setValue(100)
+        self.lut_strength.setTracking(False)
         self.lut_strength.setEnabled(False)
-        self.lut_strength.valueChanged.connect(self._schedule_render)
+        self.lut_strength.valueChanged.connect(self._lut_strength_changed)
         self.preset_combo = QComboBox()
         self.preset_combo.addItem("Без LUT", None)
         self._reload_lut_presets()
@@ -646,7 +658,7 @@ class HumanProWindow(QMainWindow):
         self.add_lut_button = QPushButton("Добавить LUT")
         self.add_lut_button.clicked.connect(self.import_lut_dialog)
         self.preset_combo.setEnabled(False)
-        self.preset_combo.currentIndexChanged.connect(self.render)
+        self.preset_combo.currentIndexChanged.connect(self._preset_changed)
 
         self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
@@ -675,6 +687,7 @@ class HumanProWindow(QMainWindow):
         self.brand_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.brand_label.setToolTip("О приложении")
         self.brand_label.clicked.connect(self.show_about)
+        top.addWidget(self.brand_label)
         top.addWidget(self.open_button)
         top.addStretch(1)
         top.addWidget(self.export_button)
@@ -693,11 +706,12 @@ class HumanProWindow(QMainWindow):
         color_layout.addWidget(QLabel("Сила LUT"))
         color_layout.addWidget(self.lut_strength)
         color_layout.addWidget(self.add_lut_button)
+        retouch_group.setStyleSheet('QGroupBox { font-size: 17px; font-weight: 800; color: #f2a06b; border: 1px solid #49433f; border-radius: 12px; margin-top: 13px; padding: 14px 10px 10px 10px; } QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 7px; }')
+        color_group.setStyleSheet('QGroupBox { font-size: 17px; font-weight: 800; color: #f2a06b; border: 1px solid #49433f; border-radius: 12px; margin-top: 13px; padding: 14px 10px 10px 10px; } QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 7px; }')
         self.edit_panel = QWidget()
         self.edit_panel.setFixedWidth(270)
         edit_layout = QVBoxLayout(self.edit_panel)
         edit_layout.setContentsMargins(8, 0, 0, 0)
-        edit_layout.addWidget(self.brand_label)
         edit_layout.addWidget(retouch_group)
         edit_layout.addWidget(color_group)
         edit_layout.addStretch(1)
@@ -964,6 +978,7 @@ class HumanProWindow(QMainWindow):
             self.preview_cache.pop(next(iter(self.preview_cache)))
 
     def _load_image_array(self, path: Path, image: np.ndarray) -> None:
+        self._save_current_photo_settings()
         self.preview.zoom = 1.0
         self.preview.offset = QPointF(0.0, 0.0)
         self.preview.processed_border = False
@@ -995,11 +1010,22 @@ class HumanProWindow(QMainWindow):
         self.render()
         self.current_preview_cache_key = self._preview_cache_key(path)
         self.queue.set_photo_progress(str(path), -1)
+        photo_settings = self._get_photo_settings(path)
         self.strength.blockSignals(True)
-        self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 80))
+        self.strength.setValue(int(photo_settings.get("retouch_strength", 80)))
         self.strength.blockSignals(False)
-        self.ai_requested = False
-        self.ai_toggle.setText("Запустить AI-ретушь")
+        self.preset_combo.blockSignals(True)
+        lut_index = self.preset_combo.findData(photo_settings.get("lut_id"))
+        self.preset_combo.setCurrentIndex(max(0, lut_index))
+        self.preset_combo.blockSignals(False)
+        self.lut_strength.blockSignals(True)
+        self.lut_strength.setValue(int(photo_settings.get("lut_strength", 100)))
+        self.lut_strength.blockSignals(False)
+        self.ai_requested = bool(photo_settings.get("ai_requested", False))
+        self.ai_toggle.setProperty("applied", False)
+        self.ai_toggle.style().unpolish(self.ai_toggle)
+        self.ai_toggle.style().polish(self.ai_toggle)
+        self.ai_toggle.setText("AI-ретушь готова" if self.ai_requested else "Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
         self.show_mask = False
         self.compare_button.setChecked(True)
@@ -1023,6 +1049,9 @@ class HumanProWindow(QMainWindow):
             )
             self.ai_requested = self.preview_ai is not None
             self.ai_toggle.setEnabled(bool(np.any(self.preview_mask)))
+            self.ai_toggle.setProperty("applied", self.ai_requested)
+            self.ai_toggle.style().unpolish(self.ai_toggle)
+            self.ai_toggle.style().polish(self.ai_toggle)
             self.ai_toggle.setText("AI-ретушь готова" if self.ai_requested else "Запустить AI-ретушь")
             self.body_toggle.setEnabled(self.preview_person_mask is not None)
             self.compare_button.setEnabled(True)
@@ -1151,14 +1180,27 @@ class HumanProWindow(QMainWindow):
             or self.export_worker is not None
         ):
             return
+        selected_dir = QFileDialog.getExistingDirectory(
+            self, "Выберите папку для экспорта всех фото", str(self.output_dir or Path.home())
+        )
+        if not selected_dir:
+            return
+        self.output_dir = Path(selected_dir)
+        self.settings.setValue("export_directory", str(self.output_dir))
+        self._save_current_photo_settings()
         self._quiesce_preview_workers()
         self._set_busy(True)
-        if self.image_path is not None:
-            self.photo_strengths[str(self.image_path.resolve())] = self.strength.value()
+        photo_lut_settings = {
+            str(path.resolve()): (
+                self._get_photo_settings(path).get("lut_id"),
+                int(self._get_photo_settings(path).get("lut_strength", 100)),
+            )
+            for path in self.batch_files
+        }
         self.worker = BatchWorker(
             self.batch_files.copy(), self.output_dir, dict(self.photo_strengths),
             set(self.ai_enabled_paths), self.preset_combo.currentData(),
-            self.lut_strength.value(),
+            self.lut_strength.value(), photo_lut_settings,
         )
         self.export_progress.setRange(0, 1000)
         self.export_progress.setValue(0)
@@ -1254,6 +1296,9 @@ class HumanProWindow(QMainWindow):
             self.status.setText("Лицо не обнаружено • LUT можно применять без AI-ретуши")
             return
         self.ai_requested = True
+        self.ai_toggle.setProperty("applied", False)
+        self.ai_toggle.style().unpolish(self.ai_toggle)
+        self.ai_toggle.style().polish(self.ai_toggle)
         if self.image_path is not None:
             self.ai_enabled_paths.add(str(self.image_path.resolve()))
         self.ai_toggle.setEnabled(False)
@@ -1306,6 +1351,10 @@ class HumanProWindow(QMainWindow):
         self.ai_requested = True
         self.ai_toggle.setEnabled(True)
         self.ai_toggle.setText("AI-ретушь готова")
+        self.ai_toggle.setProperty("applied", True)
+        self.ai_toggle.style().unpolish(self.ai_toggle)
+        self.ai_toggle.style().polish(self.ai_toggle)
+        self._save_current_photo_settings()
         if self.image_path is not None:
             self.queue.set_photo_progress(str(self.image_path), 100, "Готово")
         self._cache_preview_state()
@@ -1330,6 +1379,10 @@ class HumanProWindow(QMainWindow):
             self.ai_requested = False
             self.ai_toggle.setEnabled(bool(self.preview_boxes))
             self.ai_toggle.setText("Повторить AI-ретушь")
+            self.ai_toggle.setProperty("applied", False)
+            self.ai_toggle.style().unpolish(self.ai_toggle)
+            self.ai_toggle.style().polish(self.ai_toggle)
+            self._save_current_photo_settings()
             if self.image_path is not None:
                 self.queue.set_photo_progress(str(self.image_path), -1, message)
             self.preview.processed_border = False
@@ -1337,9 +1390,39 @@ class HumanProWindow(QMainWindow):
             self.status.setText(f"AI недоступен: {message}")
             QMessageBox.warning(self, "AI", message)
 
+    def _photo_settings_key(self, path: Path) -> str:
+        digest = hashlib.sha256(str(path.resolve()).encode("utf-8")).hexdigest()
+        return f"photos/{digest}"
+
+    def _get_photo_settings(self, path: Path) -> dict[str, object]:
+        value = self.settings.value(self._photo_settings_key(path), {})
+        return dict(value) if isinstance(value, dict) else {}
+
+    def _save_current_photo_settings(self) -> None:
+        if self.image_path is None:
+            return
+        path_key = str(self.image_path.resolve())
+        self.photo_strengths[path_key] = self.strength.value()
+        self.settings.setValue(self._photo_settings_key(self.image_path), {
+            "retouch_strength": self.strength.value(),
+            "lut_id": self.preset_combo.currentData(),
+            "lut_strength": self.lut_strength.value(),
+            "ai_requested": self.ai_requested,
+        })
+        self.settings.sync()
+
     def _strength_changed(self, value: int) -> None:
         if self.image_path is not None:
             self.photo_strengths[str(self.image_path.resolve())] = value
+        self._save_current_photo_settings()
+        self._schedule_render()
+
+    def _lut_strength_changed(self, value: int) -> None:
+        self._save_current_photo_settings()
+        self._schedule_render()
+
+    def _preset_changed(self, *_: object) -> None:
+        self._save_current_photo_settings()
         self._schedule_render()
 
     def _schedule_render(self, *_: object) -> None:
