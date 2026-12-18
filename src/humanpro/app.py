@@ -988,6 +988,9 @@ class HumanProWindow(QMainWindow):
         self.preview_smooth = None
         self.preview_ai = None
         self.preview.processed_border = False
+        self.preset_combo.setEnabled(True)
+        self.lut_strength.setEnabled(True)
+        self.render()
         self.current_preview_cache_key = self._preview_cache_key(path)
         self.queue.set_photo_progress(str(path), -1)
         self.strength.blockSignals(True)
@@ -1087,8 +1090,10 @@ class HumanProWindow(QMainWindow):
 
     def _preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
-            self.status.setText(f"Ошибка анализа: {message}")
-            QMessageBox.warning(self, "AP", message)
+            # Color grading is independent from face analysis and remains usable.
+            self.render()
+            self.ai_toggle.setEnabled(False)
+            self.status.setText(f"Анализ лица недоступен • LUT работает независимо: {message}")
 
     def _cleanup_preview_workers(self) -> None:
         self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
