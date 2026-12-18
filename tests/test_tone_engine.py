@@ -4,7 +4,9 @@ import numpy as np
 import pytest
 
 from humanpro.tone_engine import (
-    apply_tone_curves, apply_white_balance, monotone_curve_lut,
+    apply_tone_curves,
+    apply_white_balance,
+    monotone_curve_lut,
 )
 
 
