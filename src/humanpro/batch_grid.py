@@ -148,14 +148,21 @@ class BatchGrid(QListWidget):
             card = rect.adjusted(4, 3, -4, -3)
             check_rect = QRect(card.left() + 5, card.top() + 5, 22, 22)
             if check_rect.adjusted(-3, -3, 3, 3).contains(event.position().toPoint()):
-                state = Qt.CheckState.Unchecked if item.checkState() == Qt.CheckState.Checked else Qt.CheckState.Checked
-                item.setCheckState(state)
-                self.setCurrentItem(item)
+                targets = self.selectedItems() if item.isSelected() else [item]
+                state = (
+                    Qt.CheckState.Unchecked
+                    if item.checkState() == Qt.CheckState.Checked
+                    else Qt.CheckState.Checked
+                )
+                for target in targets:
+                    target.setCheckState(state)
+                if not item.isSelected():
+                    self.setCurrentItem(item)
                 event.accept()
                 return
             if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-                state = Qt.CheckState.Unchecked if item.checkState() == Qt.CheckState.Checked else Qt.CheckState.Checked
-                item.setCheckState(state)
+                # Ctrl+Click changes selection only. Checkboxes are independent
+                # until the user clicks one while a group is selected.
                 super().mousePressEvent(event)
                 event.accept()
                 return

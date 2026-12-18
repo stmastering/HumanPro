@@ -144,3 +144,37 @@ def test_ctrl_click_toggles_photo_check_state(qt_app, tmp_path):
     QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, rect.center())
     assert item.checkState() == Qt.CheckState.Unchecked
     queue.close()
+
+
+def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(qt_app, tmp_path):
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QListWidgetItem
+
+    queue = BatchGrid()
+    queue.resize(420, 140)
+    items = []
+    for index in range(2):
+        item = QListWidgetItem()
+        item.setData(Qt.ItemDataRole.UserRole, str(tmp_path / f"photo-{index}.jpg"))
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        item.setCheckState(Qt.CheckState.Unchecked)
+        item.setSizeHint(CELL_SIZE)
+        queue.addItem(item)
+        items.append(item)
+    queue.show()
+    qt_app.processEvents()
+
+    first_rect = queue.visualItemRect(items[0])
+    second_rect = queue.visualItemRect(items[1])
+    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, first_rect.center())
+    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, second_rect.center())
+    assert items[0].isSelected() and items[1].isSelected()
+    assert all(item.checkState() == Qt.CheckState.Unchecked for item in items)
+
+    check_point = first_rect.adjusted(4, 3, -4, -3).topLeft() + __import__("PySide6.QtCore", fromlist=["QPoint"]).QPoint(16, 16)
+    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
+    assert all(item.checkState() == Qt.CheckState.Checked for item in items)
+
+    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
+    assert all(item.checkState() == Qt.CheckState.Unchecked for item in items)
+    queue.close()
