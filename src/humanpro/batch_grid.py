@@ -50,10 +50,8 @@ def collect_image_paths(paths: list[Path]) -> list[Path]:
 
 
 def thumbnail_tile_size(width: int, height: int) -> QSize:
-    if width <= 0 or height <= 0:
-        return TILE_SIZE
-    scale = min(210 / width, 140 / height)
-    return QSize(max(1, round(width * scale)), max(1, round(height * scale)))
+    """Return a consistent filmstrip tile; the delegate preserves image aspect ratio."""
+    return TILE_SIZE
 
 
 class ThumbnailWorker(QThread):
