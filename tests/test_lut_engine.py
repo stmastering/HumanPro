@@ -62,3 +62,24 @@ def test_rgb_channels_are_applied_in_cube_order(tmp_path, monkeypatch):
     result = apply_lut(image, "red-invert")
     expected = np.array([[[0, 0, 0], [255, 0, 255]]], dtype=np.uint8)
     np.testing.assert_array_equal(result, expected)
+
+
+
+def test_lut_strength_zero_preserves_original_and_full_applies_lut(tmp_path, monkeypatch):
+    import humanpro.lut_engine as engine
+
+    source = tmp_path / "red-invert.cube"
+    lines = ["LUT_3D_SIZE 2"]
+    for b in range(2):
+        for g in range(2):
+            for r in range(2):
+                lines.append(f"{1-r} {g} {b}")
+    source.write_text("\\n".join(lines), encoding="utf-8")
+    monkeypatch.setattr(engine, "_lut_paths", lambda: [source])
+    image = np.array([[[0, 0, 255]]], dtype=np.uint8)
+
+    np.testing.assert_array_equal(apply_lut(image, "red-invert", 0), image)
+    np.testing.assert_array_equal(
+        apply_lut(image, "red-invert", 100),
+        np.array([[[0, 0, 0]]], dtype=np.uint8),
+    )
