@@ -25,7 +25,7 @@ def _lut_paths() -> list[Path]:
     found: dict[str, Path] = {}
     for root in roots:
         if root.is_dir():
-            for path in root.glob("*.cube"):
+            for path in root.rglob("*.cube"):
                 found.setdefault(path.stem.casefold(), path)
     return list(found.values())
 
