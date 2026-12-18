@@ -9,7 +9,7 @@ from humanpro.image_io import RAW_SUFFIXES, decode_image
 
 
 def test_canon_and_nikon_raw_suffixes_are_supported():
-    assert RAW_SUFFIXES == {".cr2", ".cr3", ".nef", ".nrw"}
+    assert RAW_SUFFIXES == {".cr2", ".cr3", ".nef", ".nrw", ".raf"}
 
 
 def test_raw_decode_uses_camera_white_balance_and_returns_bgr(tmp_path, monkeypatch):
@@ -40,3 +40,38 @@ def test_raw_decode_uses_camera_white_balance_and_returns_bgr(tmp_path, monkeypa
     image = decode_image(path)
 
     np.testing.assert_array_equal(image, rgb[..., ::-1])
+
+
+def test_fujifilm_raf_uses_embedded_jpeg_preview(tmp_path, monkeypatch):
+    import cv2
+
+    path = tmp_path / "portrait.RAF"
+    path.write_bytes(b"raw")
+    expected = np.array([[[12, 80, 190]]], dtype=np.uint8)
+    ok, encoded = cv2.imencode(".jpg", expected)
+    assert ok
+
+    class FakeRaw:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def extract_thumb(self):
+            return SimpleNamespace(format="jpeg", data=encoded.tobytes())
+
+        def postprocess(self, **kwargs):
+            raise AssertionError("RAF should use its embedded JPEG preview")
+
+    fake_rawpy = SimpleNamespace(
+        ThumbFormat=SimpleNamespace(JPEG="jpeg"),
+        ColorSpace=SimpleNamespace(sRGB="srgb"),
+        imread=lambda filename: FakeRaw(),
+    )
+    monkeypatch.setitem(sys.modules, "rawpy", fake_rawpy)
+
+    image = decode_image(path)
+
+    assert image.shape == expected.shape
+    assert np.max(np.abs(image.astype(int) - expected.astype(int))) <= 3
