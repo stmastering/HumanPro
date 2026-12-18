@@ -116,7 +116,7 @@ class BatchGrid(QListWidget):
         self.setWordWrap(False)
         self.setItemDelegate(_FilmstripDelegate(self))
         self.setStyleSheet(
-            "QListWidget{background:#17191d;border:0;padding:4px 6px 6px;}"
+            "QListWidget{background:#17191d;border:0;padding:4px 6px 3px;}"
             "QListWidget::item{background:transparent;border:0;padding:0;}"
             "QListWidget::item:hover{background:transparent;}"
         )
