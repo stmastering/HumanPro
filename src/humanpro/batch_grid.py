@@ -100,8 +100,8 @@ class BatchGrid(QListWidget):
         self.setWrapping(False)
         self.setResizeMode(QListView.ResizeMode.Fixed)
         self.setMovement(QListView.Movement.Static)
-        self.setUniformItemSizes(True)
-        self.setGridSize(CELL_SIZE)
+        self.setUniformItemSizes(False)
+        self.setGridSize(QSize(0, 0))
         self.setIconSize(QSize(1, 1))
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
@@ -116,7 +116,7 @@ class BatchGrid(QListWidget):
         self.setWordWrap(False)
         self.setItemDelegate(_FilmstripDelegate(self))
         self.setStyleSheet(
-            "QListWidget{background:#17191d;border:1px solid #353a42;border-radius:8px;padding:6px;}"
+            "QListWidget{background:#17191d;border:0px;padding:6px;}"
             "QListWidget::item{background:transparent;border:0;padding:0;}"
         )
 
@@ -178,15 +178,14 @@ class BatchGrid(QListWidget):
 
 class _FilmstripDelegate(QStyledItemDelegate):
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
-        rect = option.rect.adjusted(8, 8, -8, -8)
+        rect = option.rect.adjusted(6, 0, -6, -18)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QPen(Qt.GlobalColor.transparent, 0))
-        painter.setBrush(Qt.GlobalColor.black)
-        painter.drawRoundedRect(rect, 7, 7)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         pixmap = index.data(THUMBNAIL_ROLE)
-        image_area = rect.adjusted(0, 0, 0, -18)
+        image_area = rect
         if isinstance(pixmap, QPixmap) and not pixmap.isNull():
             target = pixmap.size()
             target.scale(image_area.size(), Qt.AspectRatioMode.KeepAspectRatio)
@@ -219,10 +218,10 @@ class _FilmstripDelegate(QStyledItemDelegate):
                 "!",
             )
 
-        border = Qt.GlobalColor.darkGray if not selected else Qt.GlobalColor.cyan
-        painter.setPen(QPen(border, 2 if selected else 1))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(rect, 7, 7)
+        if selected:
+            painter.setPen(QPen(Qt.GlobalColor.cyan, 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(rect.adjusted(0, 0, -1, -1))
         close_rect = QRect(rect.right() - 25, rect.top() + 4, 21, 21)
         painter.setPen(QPen(Qt.GlobalColor.white, 1))
         painter.setBrush(Qt.GlobalColor.black)
