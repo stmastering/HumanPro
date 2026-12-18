@@ -1,9 +1,11 @@
 from __future__ import annotations
-from functools import lru_cache
-from pathlib import Path
+
+import os
 import re
 import sys
-import os
+from functools import lru_cache
+from pathlib import Path
+
 import numpy as np
 
 def _bundled_lut_root() -> Path:
