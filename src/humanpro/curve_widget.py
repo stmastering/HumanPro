@@ -102,6 +102,7 @@ class CurveCanvas(QWidget):
         y = min(1.0, max(0.0, 1 - (pos.y() - r.top()) / max(1, r.height())))
         left = self.points[self.drag_index - 1][0] + .01
         right = self.points[self.drag_index + 1][0] - .01
+        y = min(self.points[self.drag_index + 1][1], max(self.points[self.drag_index - 1][1], y))
         self.points[self.drag_index] = (min(right, max(left, x)), y)
         self.points.sort()
         self.drag_index = min(range(1, len(self.points)-1), key=lambda i: abs(self.points[i][0]-x))
