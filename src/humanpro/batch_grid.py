@@ -50,7 +50,10 @@ def collect_image_paths(paths: list[Path]) -> list[Path]:
 
 
 def thumbnail_tile_size(width: int, height: int) -> QSize:
-    return TILE_SIZE
+    if width <= 0 or height <= 0:
+        return TILE_SIZE
+    scale = min(210 / width, 140 / height)
+    return QSize(max(1, round(width * scale)), max(1, round(height * scale)))
 
 
 class ThumbnailWorker(QThread):
@@ -101,7 +104,6 @@ class BatchGrid(QListWidget):
         self.setResizeMode(QListView.ResizeMode.Fixed)
         self.setMovement(QListView.Movement.Static)
         self.setUniformItemSizes(False)
-        self.setGridSize(QSize(0, 0))
         self.setIconSize(QSize(1, 1))
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
