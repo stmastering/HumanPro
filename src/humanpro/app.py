@@ -562,7 +562,7 @@ class HumanProWindow(QMainWindow):
 
         self.setStyleSheet("""
             QMainWindow, QWidget { background:#17191D; color:#F1F2F4; }
-            QLabel { color:#A1A7B0; }
+            QLabel { background:transparent; color:#B8C0CA; font-size:11px; font-weight:600; }
             QPushButton { background:#2C3036; color:#F1F2F4; border:1px solid #383D45; border-radius:8px; padding:8px 13px; min-height:18px; font-size:12px; font-weight:600; }
             QPushButton:hover { background:#383D45; border-color:#59616C; }
             QPushButton:pressed { background:#C96D28; }
@@ -572,8 +572,11 @@ class HumanProWindow(QMainWindow):
             QGroupBox::title { subcontrol-origin:margin; left:12px; padding:0 6px; }
             QComboBox { background:#2C3036; color:#F1F2F4; border:1px solid #383D45; border-radius:7px; padding:7px; }
             QListWidget { background:#22252A; color:#F1F2F4; border:1px solid #383D45; border-radius:9px; padding:4px; }
-            QSlider::groove:horizontal { height:4px; background:#454B54; border-radius:2px; }
-            QSlider::handle:horizontal { background:#F28A35; width:14px; margin:-5px 0; border-radius:7px; }
+            QSlider { background:transparent; min-height:22px; padding:0 1px; }
+            QSlider::groove:horizontal { height:5px; background:#353A42; border:1px solid #414751; border-radius:3px; }
+            QSlider::sub-page:horizontal { background:#D87932; border-radius:3px; }
+            QSlider::add-page:horizontal { background:#353A42; border-radius:3px; }
+            QSlider::handle:horizontal { background:#F28A35; border:2px solid #24282E; width:14px; height:14px; margin:-6px 0; border-radius:8px; }
             QProgressBar { background:#2C3036; border:1px solid #383D45; border-radius:5px; text-align:center; color:#F1F2F4; }
             QProgressBar::chunk { background:#00D8D0; border-radius:4px; }
         """)
