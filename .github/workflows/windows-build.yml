@@ -1,18 +1,20 @@
 name: Windows build
 
 permissions:
-  contents: write
+  contents: read
 
 on:
+  # Run on direct pushes only for the main branch. Feature branches are
+  # validated by their pull_request event, avoiding duplicate builds.
   push:
-    branches: [main, work/portrait-mask-filmstrip, feature/group-photo-face-detection, feature/retouchformer-integration, feature/retouchformer-onnx-onefile, feature/retouchformer-onnx-runtime, feature/ai-retouch-clean-ui, feature/stronger-multiface-thumbnail-progress, feature/agx-color-engine, feature/cube-lut-engine]
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [feature/retouchformer-onnx-onefile, feature/retouchformer-onnx-runtime, feature/ai-retouch-clean-ui, feature/agx-color-engine, feature/cube-lut-engine]
   workflow_dispatch:
 
 concurrency:
-  group: humanpro-windows-final-${{ github.ref }}
+  group: humanpro-windows-final-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
