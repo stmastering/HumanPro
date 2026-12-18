@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QImage, QImageReader, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPainterPath, QPen, QPixmap
 
 from humanpro.image_io import RAW_SUFFIXES, decode_image
 from PySide6.QtWidgets import (
@@ -109,15 +109,16 @@ class BatchGrid(QListWidget):
         self.setDropIndicatorShown(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
-        self.setSpacing(8)
+        self.setSpacing(10)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setWordWrap(False)
         self.setItemDelegate(_FilmstripDelegate(self))
         self.setStyleSheet(
-            "QListWidget{background:#17191d;border:0px;padding:6px;}"
+            "QListWidget{background:#17191d;border:0;padding:5px 8px 7px;}"
             "QListWidget::item{background:transparent;border:0;padding:0;}"
+            "QListWidget::item:hover{background:transparent;}"
         )
 
     def set_photo_progress(self, filename: str, value: int, status: str = "") -> None:
@@ -177,54 +178,73 @@ class BatchGrid(QListWidget):
 
 
 class _FilmstripDelegate(QStyledItemDelegate):
+    """Draw polished rounded photo cards with a restrained active selection."""
+
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
-        rect = option.rect.adjusted(6, 0, -6, -18)
+        card = option.rect.adjusted(4, 3, -4, -3)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        pixmap = index.data(THUMBNAIL_ROLE)
+
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(Qt.GlobalColor.transparent, 0))
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+
+        card_path = QPainterPath()
+        card_path.addRoundedRect(card.toRectF(), 11, 11)
+        painter.fillPath(card_path, QColor("#252a31" if selected else "#20242a"))
+        border = QColor("#e9853a") if selected else QColor("#515a66" if hovered else "#343b44")
+        painter.setPen(QPen(border, 2 if selected else 1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        pixmap = index.data(THUMBNAIL_ROLE)
-        image_area = rect
+        painter.drawPath(card_path)
+
+        image_area = card.adjusted(6, 6, -6, -25)
         if isinstance(pixmap, QPixmap) and not pixmap.isNull():
             target = pixmap.size()
             target.scale(image_area.size(), Qt.AspectRatioMode.KeepAspectRatio)
             image_rect = QRect(0, 0, target.width(), target.height())
             image_rect.moveCenter(image_area.center())
+            image_path = QPainterPath()
+            image_path.addRoundedRect(image_rect.toRectF(), 7, 7)
+            painter.save()
+            painter.setClipPath(image_path)
             painter.drawPixmap(image_rect, pixmap)
+            painter.restore()
+        else:
+            placeholder = QPainterPath()
+            placeholder.addRoundedRect(image_area.toRectF(), 7, 7)
+            painter.fillPath(placeholder, QColor("#171a1f"))
+
+        filename = str(index.data(Qt.ItemDataRole.UserRole) or "")
+        filename = filename.replace("\\\\", "/").rsplit("/", 1)[-1]
+        painter.setPen(QColor("#e2e6eb" if selected else "#aab2bc"))
+        font = painter.font()
+        font.setPointSize(8)
+        font.setWeight(font.Weight.DemiBold if selected else font.Weight.Normal)
+        painter.setFont(font)
+        footer = card.adjusted(9, card.height() - 21, -32, -3)
+        painter.drawText(
+            footer,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            painter.fontMetrics().elidedText(filename, Qt.TextElideMode.ElideMiddle, footer.width()),
+        )
 
         progress = index.data(PROGRESS_ROLE)
         if isinstance(progress, int) and progress >= 0:
-            bar = QRect(rect.left() + 2, rect.bottom() - 10, rect.width() - 39, 5)
+            bar = QRect(card.left() + 8, card.bottom() - 5, card.width() - 16, 3)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(Qt.GlobalColor.darkGray)
+            painter.setBrush(QColor("#414852"))
             painter.drawRoundedRect(bar, 2, 2)
             fill = QRect(bar)
             fill.setWidth(round(bar.width() * progress / 100))
             if fill.width() > 0:
-                painter.setBrush(Qt.GlobalColor.green if progress == 100 else Qt.GlobalColor.cyan)
+                painter.setBrush(QColor("#35c6a5" if progress == 100 else "#e9853a"))
                 painter.drawRoundedRect(fill, 2, 2)
-            painter.setPen(Qt.GlobalColor.white)
-            painter.drawText(
-                QRect(rect.right() - 34, rect.bottom() - 16, 32, 16),
-                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                f"{progress}%",
-            )
-        elif index.data(PROGRESS_STATUS_ROLE):
-            painter.setPen(Qt.GlobalColor.red)
-            painter.drawText(
-                QRect(rect.right() - 34, rect.bottom() - 16, 32, 16),
-                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                "!",
-            )
 
-        if selected:
-            painter.setPen(QPen(Qt.GlobalColor.cyan, 1))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(rect.adjusted(0, 0, -1, -1))
-        close_rect = QRect(rect.right() - 25, rect.top() + 4, 21, 21)
-        painter.setPen(QPen(Qt.GlobalColor.white, 1))
-        painter.setBrush(Qt.GlobalColor.black)
+        close_rect = QRect(card.right() - 25, card.top() + 5, 19, 19)
+        painter.setPen(QPen(QColor("#ffffff"), 1))
+        painter.setBrush(QColor(20, 23, 28, 220))
         painter.drawEllipse(close_rect)
+        painter.setPen(QColor("#f1f3f5"))
         painter.drawText(close_rect, Qt.AlignmentFlag.AlignCenter, "×")
         painter.restore()
