@@ -24,6 +24,9 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSplitter,
     QSlider,
     QSystemTrayIcon,
     QVBoxLayout,
@@ -88,7 +91,7 @@ class ZoomableImageLabel(QLabel):
     def __init__(self) -> None:
         super().__init__("")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setMinimumSize(640, 480)
+        self.setMinimumSize(240, 180)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self.setScaledContents(False)
@@ -531,7 +534,7 @@ class HumanProWindow(QMainWindow):
         self.tray_icon: QSystemTrayIcon | None = None
         self._setup_tray_icon()
         self.resize(1240, 800)
-        self.setMinimumSize(900, 720)
+        self.setMinimumSize(760, 560)
         self.setAcceptDrops(True)
         self.original: np.ndarray | None = None
         self.preview_original: np.ndarray | None = None
@@ -721,7 +724,9 @@ class HumanProWindow(QMainWindow):
         retouch_group.setStyleSheet('QGroupBox { font-size: 17px; font-weight: 800; color: #c65a1e; border: 1px solid #49433f; border-radius: 12px; margin-top: 13px; padding: 14px 10px 10px 10px; } QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 7px; }')
         color_group.setStyleSheet('QGroupBox { font-size: 17px; font-weight: 800; color: #c65a1e; border: 1px solid #49433f; border-radius: 12px; margin-top: 13px; padding: 14px 10px 10px 10px; } QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 7px; }')
         self.edit_panel = QWidget()
-        self.edit_panel.setFixedWidth(250)
+        self.edit_panel.setMinimumWidth(190)
+        self.edit_panel.setMaximumWidth(360)
+        self.edit_panel.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         edit_layout = QVBoxLayout(self.edit_panel)
         edit_layout.setContentsMargins(8, 0, 0, 0)
         edit_layout.setSpacing(0)
@@ -740,9 +745,26 @@ class HumanProWindow(QMainWindow):
         ):
             control.hide()
 
-        center = QHBoxLayout()
-        center.addWidget(self.preview_frame, 1)
-        center.addWidget(self.edit_panel)
+        # The splitter gives the preview and editing controls independent,
+        # user-adjustable space instead of letting a fixed sidebar cover it.
+        self.edit_scroll = QScrollArea()
+        self.edit_scroll.setWidgetResizable(True)
+        self.edit_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.edit_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.edit_scroll.setMinimumWidth(190)
+        self.edit_scroll.setMaximumWidth(360)
+        self.edit_scroll.setWidget(self.edit_panel)
+
+        self.workspace_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.workspace_splitter.setChildrenCollapsible(False)
+        self.workspace_splitter.setHandleWidth(6)
+        self.preview_frame.setMinimumWidth(240)
+        self.preview_frame.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.workspace_splitter.addWidget(self.preview_frame)
+        self.workspace_splitter.addWidget(self.edit_scroll)
+        self.workspace_splitter.setStretchFactor(0, 1)
+        self.workspace_splitter.setStretchFactor(1, 0)
+        self.workspace_splitter.setSizes([900, 280])
 
         layout = QVBoxLayout()
         # Keep a deliberate inset around the whole workspace; controls and
@@ -750,7 +772,7 @@ class HumanProWindow(QMainWindow):
         layout.setContentsMargins(12, 8, 12, 5)
         layout.setSpacing(8)
         layout.addLayout(top)
-        layout.addLayout(center, 1)
+        layout.addWidget(self.workspace_splitter, 1)
         self.queue_count.hide()
         layout.addWidget(self.queue)
         self.export_progress = QProgressBar()
