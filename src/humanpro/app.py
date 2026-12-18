@@ -1097,6 +1097,13 @@ class HumanProWindow(QMainWindow):
         self.lut_strength.blockSignals(True)
         self.lut_strength.setValue(int(photo_settings.get("lut_strength", 100)))
         self.lut_strength.blockSignals(False)
+        self.temperature_slider.blockSignals(True)
+        self.temperature_slider.setValue(int(photo_settings.get("temperature", 0)))
+        self.temperature_slider.blockSignals(False)
+        self.tint_slider.blockSignals(True)
+        self.tint_slider.setValue(int(photo_settings.get("tint", 0)))
+        self.tint_slider.blockSignals(False)
+        self.curve_widget.set_curves(photo_settings.get("curves", {}))
         self.ai_requested = False
         self.ai_toggle.setProperty("applied", False)
         self.ai_toggle.style().unpolish(self.ai_toggle)
