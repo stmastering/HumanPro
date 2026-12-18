@@ -709,7 +709,7 @@ class HumanProWindow(QMainWindow):
         self.export_button.setObjectName("primaryExportButton")
         self.run_button.setObjectName("secondaryExportButton")
         self.export_button.setFixedSize(110, 36)
-        self.run_button.setFixedSize(140, 36)
+        self.run_button.setFixedSize(190, 36)
         self.export_button.setToolTip("Экспорт текущей фотографии")
         self.run_button.setToolTip("Экспорт только фотографий с установленными галочками")
         export_style = (
@@ -925,8 +925,6 @@ class HumanProWindow(QMainWindow):
 
         self.queue_count.setText(f"{len(self.batch_files)} ФОТО")
         self._selection_changed()
-        self._selection_changed()
-        self._update_run_state()
         if added:
             self.queue.setCurrentRow(first_new_row)
             worker = ThumbnailWorker(added)
@@ -1118,8 +1116,7 @@ class HumanProWindow(QMainWindow):
             for index in range(self.queue.count())
         ]
         self.queue_count.setText(f"{len(self.batch_files)} ФОТО")
-        self._highlight_queue_selection()
-        self._update_run_state()
+        self._selection_changed()
 
     def dragEnterEvent(self, event: object) -> None:
         if event.mimeData().hasUrls():

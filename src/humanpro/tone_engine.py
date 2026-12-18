@@ -100,7 +100,7 @@ def apply_white_balance(image: np.ndarray, temperature: int = 0) -> np.ndarray:
     temp = float(np.clip(temperature, -100, 100)) / 100.0
     rgb = image[..., ::-1].astype(np.float32) / 255.0
     linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
-    gains = np.array([1.0 - 0.22 * temp, 1.0, 1.0 + 0.22 * temp], dtype=np.float32)
+    gains = np.array([1.0 + 0.22 * temp, 1.0, 1.0 - 0.22 * temp], dtype=np.float32)
     linear *= gains
     linear = np.clip(linear, 0.0, 1.0)
     srgb = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * np.power(linear, 1 / 2.4) - 0.055)
