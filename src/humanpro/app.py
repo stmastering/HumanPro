@@ -345,7 +345,8 @@ class BatchWorker(QThread):
                                     engine = get_abpn_engine()
                                 self.photo_progress.emit(str(source_path), 28, "AI-ретушь")
                                 result = engine.retouch(
-                                    image, mask, boxes, strength=1.0,
+                                    image, mask, boxes,
+                                    strength=self.strengths.get(str(source_path.resolve()), 80) / 100.0,
                                     progress=lambda done, count, source_path=source_path: self.photo_progress.emit(
                                         str(source_path), 30 + round(60 * done / count),
                                         f"AI-ретушь {done}/{count}",
@@ -453,7 +454,7 @@ class ExportWorker(QThread):
                     if boxes:
                         self.progress.emit(30, "AI-ретушь")
                         result = get_abpn_engine().retouch(
-                            self.image, face_mask, boxes, strength=1.0,
+                            self.image, face_mask, boxes, strength=self.strength / 100.0,
                             progress=lambda done, count: self.progress.emit(
                                 30 + round(55 * done / count), f"Ретушь лица {done}/{count}"
                             ),
@@ -1149,7 +1150,8 @@ class HumanProWindow(QMainWindow):
             self.photo_strengths[str(self.image_path.resolve())] = self.strength.value()
         self.worker = BatchWorker(
             self.batch_files.copy(), self.output_dir, dict(self.photo_strengths),
-            self.preset_combo.currentData(),
+            set(self.ai_enabled_paths), self.preset_combo.currentData(),
+            self.lut_strength.value(),
         )
         self.export_progress.setRange(0, 1000)
         self.export_progress.setValue(0)
@@ -1271,12 +1273,8 @@ class HumanProWindow(QMainWindow):
         if self.pending_preview is not None:
             self._cleanup_preview_workers()
             return
-        if (
-            pending_generation == self.preview_generation
-            and self.preview_mask is not None
-            and self.preview_ai is None
-        ):
-            self._toggle_ai(True)
+        # AI is opt-in: never launch another inference merely because a
+        # different photo finished loading while a previous worker was active.
 
     def _ai_progress_update(self, generation: int, value: int, maximum: int) -> None:
         if generation != self.preview_generation:
@@ -1442,7 +1440,8 @@ class HumanProWindow(QMainWindow):
             self.strength.value(),
             [dict(operation) for operation in self.body_operations],
             self.lock_background.isChecked(),
-            self.preset_combo.currentData(),
+            self.preset_combo.currentData(), self.ai_requested,
+            self.lut_strength.value(),
         )
         self.export_progress.setValue(0)
         self.export_progress.setFormat("%p% • подготовка")
@@ -1467,7 +1466,8 @@ class HumanProWindow(QMainWindow):
         self.export_button.setEnabled(self.original is not None)
         self.preset_combo.setEnabled(self.original is not None)
         self.strength.setEnabled(True)
-        self.ai_toggle.setEnabled(True)
+        self.ai_toggle.setEnabled(bool(self.preview_boxes))
+        self.lut_strength.setEnabled(True)
         self._update_run_state()
         body_available = self.preview_person_mask is not None
         self.body_toggle.setEnabled(body_available)
