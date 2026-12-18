@@ -330,7 +330,6 @@ class BatchWorker(QThread):
                 self.progress.emit(index - 1, total, source_path.name)
                 self.photo_progress.emit(str(source_path), 0, "Подготовка")
                 try:
-                    encoded = np.fromfile(str(source_path), dtype=np.uint8)
                     image = decode_image(source_path)
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
