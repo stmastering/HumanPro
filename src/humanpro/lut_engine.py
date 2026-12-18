@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+
 def _bundled_lut_root() -> Path:
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         return Path(sys._MEIPASS) / "presets" / "luts"
