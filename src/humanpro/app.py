@@ -673,18 +673,20 @@ class HumanProWindow(QMainWindow):
         self.compare_button.setCheckable(True)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
-        self.export_button = QPushButton("Экспорт одного фото")
+        self.export_button = QPushButton("Экспорт фото")
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
-        self.run_button = QPushButton("Экспорт всех фото")
+        self.run_button = QPushButton("Экспорт всех")
         self.run_button.clicked.connect(self.run_batch)
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
         top.setContentsMargins(2, 0, 2, 2)
         top.setSpacing(6)
-        for button in (self.open_button, self.export_button, self.run_button):
-            button.setStyleSheet("padding: 7px 13px; min-height: 18px;")
+        self.open_button.setStyleSheet("padding: 7px 13px; min-height: 18px;")
+        for button in (self.export_button, self.run_button):
+            button.setFixedWidth(112)
+            button.setStyleSheet("padding: 5px 5px; min-height: 18px; font-size: 11px;")
         # Keep the original wordmark styling; only make it clickable.
         self.brand_label = ClickableLabel(
             '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
