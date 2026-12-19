@@ -191,7 +191,12 @@ def test_checkbox_is_15px_red_and_visible_after_click(qt_app, tmp_path):
     rendered = QImage(queue.viewport().size(), QImage.Format.Format_ARGB32)
     rendered.fill(Qt.GlobalColor.transparent)
     painter = QPainter(rendered)
-    queue.viewport().render(painter, QPoint())
+    option = queue.viewOptions()
+    option.rect = item_rect
+    option.widget = queue
+    queue.itemDelegate().paint(
+        painter, option, queue.indexFromItem(item)
+    )
     painter.end()
 
     check_left = item_rect.left() + 10
