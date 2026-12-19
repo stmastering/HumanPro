@@ -157,8 +157,7 @@ class BatchGrid(QListWidget):
                 )
                 for target in targets:
                     target.setCheckState(state)
-                if not item.isSelected():
-                    self.setCurrentItem(item)
+                # Checking a photo must not activate or open it.
                 event.accept()
                 return
             if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
