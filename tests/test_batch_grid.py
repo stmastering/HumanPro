@@ -174,7 +174,7 @@ def test_thumbnail_worker_reads_and_emits_real_image(qt_app, tmp_path):
     assert not QPixmap.fromImage(thumbnail).isNull()
 
 
-def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(qt_app, tmp_path):
+def test_ctrl_click_selects_without_checking_and_checkbox_marks_only_clicked_photo(qt_app, tmp_path):
     from PySide6.QtCore import QPoint
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QListWidgetItem
@@ -202,8 +202,12 @@ def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(q
 
     check_point = first_rect.topLeft() + QPoint(15, 15)
     QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
-    assert all(item.checkState() == Qt.CheckState.Checked for item in items)
+    assert items[0].checkState() == Qt.CheckState.Checked
+    assert items[1].checkState() == Qt.CheckState.Unchecked
+    # The click changes the checkbox only; Ctrl-selected group remains selected.
+    assert items[0].isSelected() and items[1].isSelected()
 
     QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
-    assert all(item.checkState() == Qt.CheckState.Unchecked for item in items)
+    assert items[0].checkState() == Qt.CheckState.Unchecked
+    assert items[1].checkState() == Qt.CheckState.Unchecked
     queue.close()
