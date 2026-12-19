@@ -95,6 +95,57 @@ def test_filmstrip_paints_thumbnail_from_item_data(qt_app):
     queue.close()
 
 
+def test_photo_selection_uses_red_circle_without_card_frame(qt_app):
+    queue = BatchGrid()
+    queue.resize(240, 140)
+    item = QListWidgetItem()
+    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+    item.setCheckState(Qt.CheckState.Unchecked)
+    item.setSizeHint(CELL_SIZE)
+    queue.addItem(item)
+    queue.show()
+    qt_app.processEvents()
+
+    def render():
+        image = QImage(queue.viewport().size(), QImage.Format.Format_ARGB32)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        queue.viewport().render(painter, QPoint())
+        painter.end()
+        return image
+
+    unchecked = render()
+    item.setSelected(True)
+    qt_app.processEvents()
+    selected_without_check = render()
+    assert all(
+        selected_without_check.pixelColor(x, y) == unchecked.pixelColor(x, y)
+        for y in range(unchecked.height())
+        for x in range(unchecked.width())
+    )
+
+    item.setCheckState(Qt.CheckState.Checked)
+    qt_app.processEvents()
+    checked = render()
+
+    red_pixels = 0
+    for y in range(checked.height()):
+        for x in range(checked.width()):
+            color = checked.pixelColor(x, y)
+            if color.red() > 180 and color.green() < 90 and color.blue() < 90:
+                red_pixels += 1
+    assert red_pixels >= 20
+
+    # Changing the checked state changes only the circular marker.
+    changed_pixels = 0
+    for y in range(checked.height()):
+        for x in range(checked.width()):
+            if checked.pixelColor(x, y) != unchecked.pixelColor(x, y):
+                changed_pixels += 1
+    assert 20 <= changed_pixels <= 250
+    queue.close()
+
+
 def test_thumbnail_worker_reads_and_emits_real_image(qt_app, tmp_path):
     from humanpro.batch_grid import ThumbnailWorker
 
@@ -123,7 +174,7 @@ def test_thumbnail_worker_reads_and_emits_real_image(qt_app, tmp_path):
     assert not QPixmap.fromImage(thumbnail).isNull()
 
 
-def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(qt_app, tmp_path):
+def test_single_selection_and_independent_checkbox_click(qt_app, tmp_path):
     from PySide6.QtCore import QPoint
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QListWidgetItem
@@ -142,17 +193,20 @@ def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(q
     queue.show()
     qt_app.processEvents()
 
+    assert queue.selectionMode() == queue.SelectionMode.SingleSelection
     first_rect = queue.visualItemRect(items[0])
     second_rect = queue.visualItemRect(items[1])
     QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, first_rect.center())
-    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, second_rect.center())
-    assert items[0].isSelected() and items[1].isSelected()
-    assert all(item.checkState() == Qt.CheckState.Unchecked for item in items)
+    assert queue.currentItem() is items[0]
+    assert items[0].isSelected() and not items[1].isSelected()
 
-    check_point = first_rect.topLeft() + QPoint(15, 15)
+    check_point = second_rect.topLeft() + QPoint(15, 15)
     QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
-    assert all(item.checkState() == Qt.CheckState.Checked for item in items)
+    assert items[1].checkState() == Qt.CheckState.Checked
+    assert items[0].checkState() == Qt.CheckState.Unchecked
+    assert queue.currentItem() is items[0]
+    assert items[0].isSelected() and not items[1].isSelected()
 
     QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
-    assert all(item.checkState() == Qt.CheckState.Unchecked for item in items)
+    assert items[1].checkState() == Qt.CheckState.Unchecked
     queue.close()

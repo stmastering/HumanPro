@@ -21,6 +21,7 @@ SUPPORTED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".tif", ".tiff", *RAW_SUFFIXES}
 THUMBNAIL_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 PROGRESS_ROLE = int(Qt.ItemDataRole.UserRole) + 2
 PROGRESS_STATUS_ROLE = int(Qt.ItemDataRole.UserRole) + 3
+ACTIVE_PHOTO_ROLE = int(Qt.ItemDataRole.UserRole) + 4
 TILE_SIZE = QSize(124, 88)
 CELL_SIZE = QSize(136, 100)
 
@@ -103,7 +104,7 @@ class BatchGrid(QListWidget):
         self.setMovement(QListView.Movement.Static)
         self.setUniformItemSizes(False)
         self.setIconSize(QSize(1, 1))
-        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
@@ -146,24 +147,18 @@ class BatchGrid(QListWidget):
         if item is not None and event.button() == Qt.MouseButton.LeftButton:
             rect = self.visualItemRect(item)
             card = rect.adjusted(4, 3, -4, -3)
-            check_rect = QRect(card.left() + 6, card.top() + 6, 28, 28)
+            check_rect = QRect(card.left() + 6, card.top() + 6, 24, 24)
             if check_rect.adjusted(-3, -3, 3, 3).contains(event.position().toPoint()):
-                targets = self.selectedItems() if item.isSelected() else [item]
                 state = (
                     Qt.CheckState.Unchecked
                     if item.checkState() == Qt.CheckState.Checked
                     else Qt.CheckState.Checked
                 )
-                for target in targets:
-                    target.setCheckState(state)
-                if not item.isSelected():
-                    self.setCurrentItem(item)
-                event.accept()
-                return
-            if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-                # Ctrl+Click changes selection only. Checkboxes are independent
-                # until the user clicks one while a group is selected.
-                super().mousePressEvent(event)
+                # Quick marking always affects only the clicked photo.
+                # Ctrl-selected groups are for navigation/other actions, not
+                # implicit checkbox propagation.
+                item.setCheckState(state)
+                # Checking a photo must not activate or open it.
                 event.accept()
                 return
             close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
@@ -203,7 +198,6 @@ class _FilmstripDelegate(QStyledItemDelegate):
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         card = option.rect.adjusted(4, 3, -4, -3)
-        selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         pixmap = index.data(THUMBNAIL_ROLE)
 
@@ -213,11 +207,15 @@ class _FilmstripDelegate(QStyledItemDelegate):
 
         card_path = QPainterPath()
         card_path.addRoundedRect(card.toRectF(), 11, 11)
-        painter.fillPath(card_path, QColor("#252a31" if selected else "#20242a"))
-        border = QColor("#e9853a") if selected else QColor("#515a66" if hovered else "#343b44")
-        painter.setPen(QPen(border, 2 if selected else 1))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPath(card_path)
+        painter.fillPath(card_path, QColor("#20242a"))
+        if index.data(ACTIVE_PHOTO_ROLE):
+            painter.setPen(QPen(QColor("#e8792e"), 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(card_path)
+        elif hovered:
+            painter.setPen(QPen(QColor("#515a66"), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(card_path)
 
         image_area = card.adjusted(5, 5, -5, -5)
         if isinstance(pixmap, QPixmap) and not pixmap.isNull():
@@ -248,20 +246,19 @@ class _FilmstripDelegate(QStyledItemDelegate):
                 painter.setBrush(QColor("#35c6a5" if progress == 100 else "#e9853a"))
                 painter.drawRoundedRect(fill, 2, 2)
 
-        check_rect = QRect(card.left() + 6, card.top() + 6, 28, 28)
-        checked = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
-        painter.setPen(QPen(QColor("#ffffff"), 2))
-        painter.setBrush(QColor("#16a36a") if checked else QColor(10, 13, 18, 225))
-        painter.drawRoundedRect(check_rect, 6, 6)
-        if checked:
-            painter.setPen(QPen(QColor("#ffffff"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            painter.drawLine(check_rect.left() + 7, check_rect.center().y(), check_rect.left() + 12, check_rect.bottom() - 8)
-            painter.drawLine(check_rect.left() + 12, check_rect.bottom() - 8, check_rect.right() - 6, check_rect.top() + 7)
-        if hovered or selected:
+        check_rect = QRect(card.left() + 6, card.top() + 6, 10, 10)
+        check_state = index.data(Qt.ItemDataRole.CheckStateRole)
+        checked = (
+            check_state == Qt.CheckState.Checked
+            or check_state == Qt.CheckState.Checked.value
+        )
+        painter.setPen(QPen(QColor("#e53935") if checked else QColor("#d7dce2"), 2 if checked else 1))
+        painter.setBrush(QColor("#e53935") if checked else Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(check_rect)
+        if hovered:
             close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
             painter.setPen(QPen(QColor("#ffffff"), 1))
             painter.setBrush(QColor(20, 23, 28, 220))
-            painter.drawEllipse(close_rect)
             painter.setPen(QColor("#f1f3f5"))
             painter.drawText(close_rect, Qt.AlignmentFlag.AlignCenter, "×")
         painter.restore()
