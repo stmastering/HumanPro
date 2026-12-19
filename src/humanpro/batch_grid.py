@@ -147,7 +147,7 @@ class BatchGrid(QListWidget):
             rect = self.visualItemRect(item)
             card = rect.adjusted(4, 3, -4, -3)
             check_rect = QRect(card.left() + 6, card.top() + 6, 15, 15)
-            if check_rect.adjusted(-3, -3, 3, 3).contains(event.position().toPoint()):
+            if check_rect.contains(event.position().toPoint()):
                 targets = self.selectedItems() if item.isSelected() else [item]
                 state = (
                     Qt.CheckState.Unchecked
@@ -251,9 +251,10 @@ class _FilmstripDelegate(QStyledItemDelegate):
 
         check_rect = QRect(card.left() + 6, card.top() + 6, 15, 15)
         checked = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
-        painter.setPen(QPen(QColor("#ffffff"), 1))
-        painter.setBrush(QColor("#e53935") if checked else QColor(10, 13, 18, 225))
-        painter.drawRoundedRect(check_rect, 3, 3)
+        if checked:
+            painter.setPen(QPen(QColor("#ffffff"), 1))
+            painter.setBrush(QColor("#e53935"))
+            painter.drawRoundedRect(check_rect, 3, 3)
         if hovered or selected:
             close_rect = QRect(card.right() - 19, card.top() + 5, 13, 13)
             painter.setPen(QPen(QColor("#ffffff"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))

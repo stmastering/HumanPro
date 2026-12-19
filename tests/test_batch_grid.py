@@ -195,3 +195,50 @@ def test_checkbox_is_15px_red_and_visible_after_click(qt_app, tmp_path):
     assert red_pixel.red() > 180
     assert red_pixel.red() > red_pixel.green() * 1.8
     queue.close()
+
+ 
+def test_checkbox_is_transparent_when_unchecked_and_red_when_checked(qt_app, tmp_path):
+    queue = BatchGrid()
+    queue.resize(420, 140)
+    item = QListWidgetItem()
+    item.setData(Qt.ItemDataRole.UserRole, str(tmp_path / "transparent.jpg"))
+    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+    item.setCheckState(Qt.CheckState.Unchecked)
+    item.setSizeHint(CELL_SIZE)
+    queue.addItem(item)
+    queue.show()
+    qt_app.processEvents()
+
+    item_rect = queue.visualItemRect(item)
+    check_left = item_rect.left() + 10
+    check_top = item_rect.top() + 9
+
+    def render_viewport():
+        image = QImage(queue.viewport().size(), QImage.Format.Format_ARGB32)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        queue.viewport().render(painter, QPoint())
+        painter.end()
+        return image
+
+    unchecked = render_viewport()
+    assert unchecked.pixelColor(check_left + 7, check_top + 7).red() < 100
+
+    from PySide6.QtTest import QTest
+
+    QTest.mouseClick(
+        queue.viewport(), Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        item_rect.topLeft() + QPoint(17, 16),
+    )
+    qt_app.processEvents()
+    assert item.checkState() == Qt.CheckState.Checked
+
+    checked = render_viewport()
+    red_pixels = [
+        checked.pixelColor(x, y)
+        for y in range(check_top, check_top + 15)
+        for x in range(check_left, check_left + 15)
+    ]
+    assert any(pixel.red() > 180 and pixel.green() < 80 for pixel in red_pixels)
+    queue.close()

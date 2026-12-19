@@ -867,14 +867,14 @@ class HumanProWindow(QMainWindow):
         self.body_undo_button.setEnabled(enabled and bool(self.body_operations))
         self.body_clear_button.setEnabled(enabled and bool(self.body_operations))
         if enabled and self.preview_person_mask is None:
-            self.status.setText("Для Body Reshape требуется дождаться сегментации человека.")
+            self.status.setText("Дождитесь завершения анализа фотографии.")
         elif enabled:
-            self.status.setText("Body Reshape: потяните левую или правую ручку рамки — меняется только ширина")
+            self.status.setText("Измените рамку на фотографии.")
         self.render()
 
     def _set_body_frame(self, left: float, right: float) -> None:
         if self.preview_person_mask is None:
-            self.status.setText("Маска человека ещё не готова.")
+            self.status.setText("Анализ фотографии ещё не завершён.")
             return
         self.body_operations = [{
             "type": "width",
@@ -884,7 +884,7 @@ class HumanProWindow(QMainWindow):
         self.body_undo_button.setEnabled(True)
         self.body_clear_button.setEnabled(True)
         self.render()
-        self.status.setText("Body Reshape • ширина рамки изменена")
+        self.status.setText("Изменения применены")
 
     def _undo_body(self) -> None:
         if self.body_operations:
@@ -991,7 +991,7 @@ class HumanProWindow(QMainWindow):
         self.body_toggle.setEnabled(False)
         self.body_undo_button.setEnabled(False)
         self.body_clear_button.setEnabled(False)
-        self.status.setText("Готово • добавьте фотографию")
+        self.status.setText("Добавьте фотографию")
 
     def _thumbnail_ready(self, filename: str, image: QImage, width: int, height: int) -> None:
         for index in range(self.queue.count()):
@@ -1139,7 +1139,7 @@ class HumanProWindow(QMainWindow):
             except (OSError, RuntimeError, ValueError, cv2.error):
                 image = None
             if image is None:
-                self.status.setText(f"Не удалось открыть: {path.name}")
+                self.status.setText("Не удалось открыть фотографию")
                 return
             self._load_image_array(path, image)
 
@@ -1300,9 +1300,9 @@ class HumanProWindow(QMainWindow):
         self.compare_button.setEnabled(True)
         self.render()
         if np.any(mask):
-            self.status.setText("Лицо найдено • AI-ретушь можно запустить кнопкой")
+            self.status.setText("Фотография готова к обработке")
         else:
-            self.status.setText("Лицо не обнаружено • LUT доступен независимо от ретуши")
+            self.status.setText("Фотография готова к обработке")
 
     def _body_mask_ready(self, generation: int, person_mask: np.ndarray) -> None:
         if generation != self.preview_generation:
@@ -1310,19 +1310,19 @@ class HumanProWindow(QMainWindow):
         self.preview_person_mask = person_mask
         self._cache_preview_state()
         self.body_toggle.setEnabled(True)
-        self.status.setText(f"Готово • {self.image_path.name if self.image_path else ''}")
+        self.status.setText("Фотография открыта")
 
     def _body_mask_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
             self.body_toggle.setEnabled(False)
-            self.status.setText(f"Ретушь лица готова • Body Reshape недоступен: {message}")
+            self.status.setText("Обработка завершена частично")
 
     def _preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
             # Color grading is independent from face analysis and remains usable.
             self.render()
             self.ai_toggle.setEnabled(False)
-            self.status.setText(f"Анализ лица недоступен • LUT работает независимо: {message}")
+            self.status.setText("Не удалось выполнить анализ фотографии")
 
     def _cleanup_preview_workers(self) -> None:
         self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
@@ -1424,7 +1424,7 @@ class HumanProWindow(QMainWindow):
         self.export_progress.setRange(0, 1000)
         self.export_progress.setValue(round(done / max(1, total) * 1000))
         self.export_progress.setFormat(f"Экспорт всех фото • {done}/{total} • %p%")
-        self.status.setText(f"Обработка фотографий: {done} из {total}")
+        self.status.setText("Обработка фотографий…")
 
     def _batch_photo_progress(self, filename: str, value: int, status: str) -> None:
         self.queue.set_photo_progress(filename, value, status)
@@ -1501,10 +1501,10 @@ class HumanProWindow(QMainWindow):
 
     def _toggle_ai(self, enabled: bool = True) -> None:
         if self.preview_original is None or self.preview_mask is None:
-            self.status.setText("Дождитесь анализа фотографии.")
+            self.status.setText("Дождитесь завершения анализа фотографии.")
             return
         if not self.preview_boxes or not np.any(self.preview_mask):
-            self.status.setText("Лицо не обнаружено • LUT можно применять без AI-ретуши")
+            self.status.setText("Фотография готова к обработке")
             return
         self.ai_requested = True
         self.ai_toggle.setProperty("applied", False)
@@ -1655,7 +1655,7 @@ class HumanProWindow(QMainWindow):
             self._reload_lut_presets(lut_id)
             if self.original is not None:
                 self.render()
-            self.status.setText("LUT добавлен: " + Path(filename).name)
+            self.status.setText("Цветовой профиль добавлен")
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Не удалось добавить LUT", str(exc))
 
@@ -1685,7 +1685,7 @@ class HumanProWindow(QMainWindow):
         self.preview_result = apply_white_balance(self.preview_result, self.temperature_slider.value())
         self._show(self.preview_original if self.show_original else self.preview_result)
         if self.preview_mask is not None and not np.any(self.preview_mask):
-            self.status.setText("Лицо не обнаружено • LUT работает независимо от ретуши")
+            self.status.setText("Фотография готова к обработке")
 
     def _show(self, image: np.ndarray) -> None:
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
@@ -1784,7 +1784,7 @@ class HumanProWindow(QMainWindow):
         self.body_clear_button.setEnabled(body_enabled and bool(self.body_operations))
 
     def _export_succeeded(self, message: str) -> None:
-        self.status.setText(message)
+        self.status.setText("Фотография сохранена")
 
     def _export_failed(self, message: str) -> None:
         self.export_progress.setFormat("Ошибка экспорта")
