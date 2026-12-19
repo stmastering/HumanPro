@@ -174,7 +174,7 @@ def test_thumbnail_worker_reads_and_emits_real_image(qt_app, tmp_path):
     assert not QPixmap.fromImage(thumbnail).isNull()
 
 
-def test_ctrl_click_selects_without_checking_and_checkbox_marks_only_clicked_photo(qt_app, tmp_path):
+def test_single_selection_and_independent_checkbox_click(qt_app, tmp_path):
     from PySide6.QtCore import QPoint
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QListWidgetItem
@@ -193,21 +193,20 @@ def test_ctrl_click_selects_without_checking_and_checkbox_marks_only_clicked_pho
     queue.show()
     qt_app.processEvents()
 
+    assert queue.selectionMode() == queue.SelectionMode.SingleSelection
     first_rect = queue.visualItemRect(items[0])
     second_rect = queue.visualItemRect(items[1])
     QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, first_rect.center())
-    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, second_rect.center())
-    assert items[0].isSelected() and items[1].isSelected()
-    assert all(item.checkState() == Qt.CheckState.Unchecked for item in items)
+    assert queue.currentItem() is items[0]
+    assert items[0].isSelected() and not items[1].isSelected()
 
-    check_point = first_rect.topLeft() + QPoint(15, 15)
+    check_point = second_rect.topLeft() + QPoint(15, 15)
     QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
-    assert items[0].checkState() == Qt.CheckState.Checked
-    assert items[1].checkState() == Qt.CheckState.Unchecked
-    # The click changes the checkbox only; Ctrl-selected group remains selected.
-    assert items[0].isSelected() and items[1].isSelected()
-
-    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
+    assert items[1].checkState() == Qt.CheckState.Checked
     assert items[0].checkState() == Qt.CheckState.Unchecked
+    assert queue.currentItem() is items[0]
+    assert items[0].isSelected() and not items[1].isSelected()
+
+    QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
     assert items[1].checkState() == Qt.CheckState.Unchecked
     queue.close()
