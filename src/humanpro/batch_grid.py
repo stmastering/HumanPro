@@ -254,10 +254,6 @@ class _FilmstripDelegate(QStyledItemDelegate):
         painter.setPen(QPen(QColor("#ffffff"), 1))
         painter.setBrush(QColor("#e53935") if checked else QColor(10, 13, 18, 225))
         painter.drawRoundedRect(check_rect, 3, 3)
-        if checked:
-            painter.setPen(QPen(QColor("#ffffff"), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            painter.drawLine(check_rect.left() + 3, check_rect.center().y(), check_rect.left() + 6, check_rect.bottom() - 3)
-            painter.drawLine(check_rect.left() + 6, check_rect.bottom() - 3, check_rect.right() - 2, check_rect.top() + 3)
         if hovered or selected:
             close_rect = QRect(card.right() - 19, card.top() + 5, 13, 13)
             painter.setPen(QPen(QColor("#ffffff"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))

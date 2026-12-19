@@ -49,7 +49,6 @@ from humanpro.image_ops import blend_masked_preview
 from humanpro.lut_engine import apply_lut as apply_color_lut
 from humanpro.lut_engine import import_lut, list_lut_groups
 from humanpro.model_manager import download_asset
-from humanpro.onnx_runtime import runtime_diagnostics
 from humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
@@ -1044,7 +1043,7 @@ class HumanProWindow(QMainWindow):
             return
         value = estimate_auto_temperature(self.preview_original)
         self.temperature_slider.setValue(value)
-        self.status.setText(f"Автобаланс белого применён • температура {value:+d}")
+        self.status.setText("Баланс белого обновлён")
 
     def _save_global_preset(self) -> None:
         name, accepted = QInputDialog.getText(self, "Сохранить пресет", "Название пресета:")
@@ -1257,12 +1256,10 @@ class HumanProWindow(QMainWindow):
             self.body_toggle.setEnabled(self.preview_person_mask is not None)
             self.compare_button.setEnabled(True)
             self.render()
-            self.status.setText(f"Обработка готова • {path.name}")
+            self.status.setText("Обработка завершена")
             return
 
-        self.status.setText(
-            f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
-        )
+        self.status.setText("Анализ фотографии…")
         # Never overlap face parsing with ABPN inference. The old AI
         # worker owns large image/mask arrays until it exits; queue only the
         # newest selected photo and start its analysis after QThread.finished.
@@ -1427,7 +1424,7 @@ class HumanProWindow(QMainWindow):
         self.export_progress.setRange(0, 1000)
         self.export_progress.setValue(round(done / max(1, total) * 1000))
         self.export_progress.setFormat(f"Экспорт всех фото • {done}/{total} • %p%")
-        self.status.setText(f"Пакетная обработка: {done}/{total} • {filename}")
+        self.status.setText(f"Обработка фотографий: {done} из {total}")
 
     def _batch_photo_progress(self, filename: str, value: int, status: str) -> None:
         self.queue.set_photo_progress(filename, value, status)
@@ -1447,9 +1444,10 @@ class HumanProWindow(QMainWindow):
     def _batch_finished(self, succeeded: int, failed: int, state: str) -> None:
         if state == "completed":
             self.export_progress.setValue(self.export_progress.maximum())
-        self.export_progress.setFormat(f"Экспорт {state} • успешно {succeeded}, ошибок {failed}")
+        self.export_progress.setFormat("Экспорт завершён" if state == "completed" else "Есть ошибки")
         self.status.setText(
-            f"Пакет {state}: успешно {succeeded}, ошибок {failed} • {self.output_dir}"
+            "Обработка завершена" if state == "completed"
+            else "Обработка завершена с ошибками"
         )
 
     def _batch_worker_finished(self) -> None:
@@ -1574,21 +1572,8 @@ class HumanProWindow(QMainWindow):
         self.preview.processed_border = True
         self.preview.update()
         self.render()
-        diagnostics = runtime_diagnostics()
-        self.status.setText("AI • ABPN LiteRT • обработка завершена")
-        self.status.setToolTip(
-            "ONNX-провайдеры (для BiSeNet): "
-            + ", ".join(diagnostics["available_providers"])
-            + "\
-Память процесса (МБ): "
-            + str(diagnostics["process_memory_mb"] or "недоступно")
-            + "\
-Последние времена инференса (с): "
-            + ", ".join(map(str, diagnostics["recent_inference_seconds"]))
-            + ("\
-Ошибки DirectML: " + "; ".join(diagnostics["fallback_errors"])
-               if diagnostics["fallback_errors"] else "")
-        )
+        self.status.setText("Обработка завершена")
+        self.status.setToolTip("")
 
     def _ai_preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
@@ -1603,7 +1588,7 @@ class HumanProWindow(QMainWindow):
                 self.queue.set_photo_progress(str(self.image_path), -1, message)
             self.preview.processed_border = False
             self.preview.update()
-            self.status.setText(f"AI недоступен: {message}")
+            self.status.setText("Не удалось выполнить обработку")
             QMessageBox.warning(self, "AI", message)
 
     def _photo_settings_key(self, path: Path) -> str:
@@ -1696,7 +1681,7 @@ class HumanProWindow(QMainWindow):
                     self.preview_result, preset_id, self.lut_strength.value()
                 )
             except (OSError, RuntimeError, ValueError) as exc:
-                self.status.setText(f"Ошибка применения LUT: {exc}")
+                self.status.setText("Не удалось применить цветовой профиль")
         self.preview_result = apply_white_balance(self.preview_result, self.temperature_slider.value())
         self._show(self.preview_original if self.show_original else self.preview_result)
         if self.preview_mask is not None and not np.any(self.preview_mask):
@@ -1750,7 +1735,7 @@ class HumanProWindow(QMainWindow):
         self.lock_background.setEnabled(False)
         self.body_undo_button.setEnabled(False)
         self.body_clear_button.setEnabled(False)
-        self.status.setText("Экспорт исходного разрешения в фоновом потоке…")
+        self.status.setText("Сохранение фотографии…")
         self.export_worker = ExportWorker(
             self.original,
             Path(filename),
@@ -1803,7 +1788,7 @@ class HumanProWindow(QMainWindow):
 
     def _export_failed(self, message: str) -> None:
         self.export_progress.setFormat("Ошибка экспорта")
-        self.status.setText(f"Ошибка экспорта: {message}")
+        self.status.setText("Не удалось сохранить фотографию")
         QMessageBox.warning(self, "Auto-Portraits", message)
 
     def _setup_tray_icon(self) -> None:
