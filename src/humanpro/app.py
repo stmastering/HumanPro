@@ -1111,7 +1111,7 @@ class HumanProWindow(QMainWindow):
             Path(self.queue.item(index).data(Qt.ItemDataRole.UserRole))
             for index in range(self.queue.count())
         ]
-        self.queue_count.setText(f"{len(self.batch_files)} ФОТО")
+        self.queue_count.setText(f"Фотографий: {len(self.batch_files)}")
         self._selection_changed()
 
     def dragEnterEvent(self, event: object) -> None:

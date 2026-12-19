@@ -248,7 +248,7 @@ class _FilmstripDelegate(QStyledItemDelegate):
                 painter.setBrush(QColor("#35c6a5" if progress == 100 else "#e9853a"))
                 painter.drawRoundedRect(fill, 2, 2)
 
-        check_rect = QRect(card.left() + 6, card.top() + 6, 28, 28)
+        check_rect = QRect(card.left() + 6, card.top() + 6, 22, 22)
         checked = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
         painter.setPen(QPen(QColor("#ffffff"), 2))
         painter.setBrush(QColor("#16a36a") if checked else QColor(10, 13, 18, 225))
@@ -260,6 +260,6 @@ class _FilmstripDelegate(QStyledItemDelegate):
         if hovered or selected:
             close_rect = QRect(card.right() - 19, card.top() + 5, 13, 13)
             painter.setPen(QPen(QColor("#ffffff"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            painter.drawLine(close_rect.topLeft() + QSize(3, 3), close_rect.bottomRight() - QSize(3, 3))
-            painter.drawLine(close_rect.topRight() + QSize(-3, 3), close_rect.bottomLeft() + QSize(3, -3))
+            painter.drawLine(close_rect.left() + 3, close_rect.top() + 3, close_rect.right() - 3, close_rect.bottom() - 3)
+            painter.drawLine(close_rect.right() - 3, close_rect.top() + 3, close_rect.left() + 3, close_rect.bottom() - 3)
         painter.restore()
