@@ -683,7 +683,7 @@ class HumanProWindow(QMainWindow):
         self.strength.setRange(0, 100)
         self.strength.setValue(50)
         self.strength.setTracking(False)
-        self.strength_percent = QLabel("80%")
+        self.strength_percent = QLabel("50%")
         self.strength_percent.setMinimumWidth(42)
         self.strength.valueChanged.connect(self._strength_changed)
         self.strength.valueChanged.connect(
@@ -697,11 +697,11 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.setToolTip("Запустить нейросетевую ретушь только по нажатию")
         self.ai_toggle.setProperty("applied", False)
         self.ai_toggle.clicked.connect(self._run_ai_action)
-        self.lut_strength = QSlider(Qt.Orientation.Horizontal)
+        self.lut_strength = ResettableSlider(Qt.Orientation.Horizontal, reset_value=0)
         self.lut_strength.setRange(0, 100)
-        self.lut_strength.setValue(100)
+        self.lut_strength.setValue(0)
         self.lut_strength.setTracking(False)
-        self.lut_strength_percent = QLabel("100%")
+        self.lut_strength_percent = QLabel("0%")
         self.lut_strength_percent.setMinimumWidth(42)
         self.lut_strength.setEnabled(False)
         self.lut_strength.valueChanged.connect(self._lut_strength_changed)
@@ -716,7 +716,7 @@ class HumanProWindow(QMainWindow):
         self._reload_lut_presets()
         self.preset_combo.setToolTip("Цветовые профили .cube • только преобразование цвета")
         self.add_lut_button = QPushButton("Добавить LUT")
-        self.temperature_slider = QSlider(Qt.Orientation.Horizontal)
+        self.temperature_slider = ResettableSlider(Qt.Orientation.Horizontal, reset_value=0)
         self.temperature_slider.setRange(-100, 100)
         self.temperature_slider.setTracking(False)
         self.temperature_slider.setSingleStep(1)
@@ -742,11 +742,15 @@ class HumanProWindow(QMainWindow):
 
         self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
-        self.compare_button = QPushButton("До / После")
-        self.compare_button.clicked.connect(self.toggle_compare)
-        self.compare_button.setCheckable(True)
-        self.compare_button.setChecked(True)
-        self.compare_button.setEnabled(False)
+        self.before_button = QPushButton("До")
+        self.before_button.clicked.connect(lambda: self._set_compare_view(True))
+        self.before_button.setEnabled(False)
+        self.after_button = QPushButton("После")
+        self.after_button.clicked.connect(lambda: self._set_compare_view(False))
+        self.after_button.setEnabled(False)
+        self.reset_button = QPushButton("Сбросить")
+        self.reset_button.clicked.connect(self._reset_checked_or_current)
+        self.reset_button.setEnabled(False)
         self.export_button = QPushButton("Экспорт")
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
@@ -826,9 +830,15 @@ class HumanProWindow(QMainWindow):
         edit_layout.setSpacing(0)
         edit_layout.addWidget(retouch_group)
         edit_layout.addSpacing(8)
-        self.compare_button.setFixedHeight(36)
-        self.compare_button.setStyleSheet("padding: 7px 10px; font-weight: 700;")
-        edit_layout.addWidget(self.compare_button)
+        compare_row = QHBoxLayout()
+        for compare_control in (self.before_button, self.after_button):
+            compare_control.setFixedHeight(36)
+            compare_control.setStyleSheet("padding: 7px 10px; font-weight: 700;")
+            compare_row.addWidget(compare_control)
+        edit_layout.addLayout(compare_row)
+        self.reset_button.setFixedHeight(36)
+        self.reset_button.setStyleSheet("padding: 7px 10px; font-weight: 700;")
+        edit_layout.addWidget(self.reset_button)
         edit_layout.addSpacing(8)
         edit_layout.addWidget(color_group)
         edit_layout.addStretch(1)
@@ -1040,8 +1050,10 @@ class HumanProWindow(QMainWindow):
         self.ai_requested = False
         self.ai_toggle.setText("Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
-        self.compare_button.setChecked(True)
-        self.compare_button.setEnabled(False)
+        self._set_compare_view(True)
+        self.before_button.setEnabled(False)
+        self.after_button.setEnabled(False)
+        self.reset_button.setEnabled(False)
         self.export_button.setEnabled(False)
         self.body_toggle.setChecked(False)
         self.body_toggle.setEnabled(False)
@@ -1149,7 +1161,7 @@ class HumanProWindow(QMainWindow):
             saved.update({
                 "temperature": int(preset.get("temperature", 0)),
                 "lut_id": preset.get("lut_id"),
-                "lut_strength": int(preset.get("lut_strength", 100)),
+                "lut_strength": int(preset.get("lut_strength", 0)),
             })
             self.settings.setValue(self._photo_settings_key(path), saved)
         self.settings.sync()
@@ -1288,7 +1300,7 @@ class HumanProWindow(QMainWindow):
         self.preset_combo.setCurrentIndex(max(0, lut_index))
         self.preset_combo.blockSignals(False)
         self.lut_strength.blockSignals(True)
-        self.lut_strength.setValue(int(photo_settings.get("lut_strength", 100)))
+        self.lut_strength.setValue(int(photo_settings.get("lut_strength", 0)))
         self.lut_strength.blockSignals(False)
         self.temperature_slider.blockSignals(True)
         self.temperature_slider.setValue(int(photo_settings.get("temperature", 0)))
@@ -1327,7 +1339,9 @@ class HumanProWindow(QMainWindow):
             self.ai_toggle.style().polish(self.ai_toggle)
             self.ai_toggle.setText("AI-ретушь готова" if self.ai_requested else "Запустить AI-ретушь")
             self.body_toggle.setEnabled(self.preview_person_mask is not None)
-            self.compare_button.setEnabled(True)
+            self.before_button.setEnabled(True)
+        self.after_button.setEnabled(True)
+        self.reset_button.setEnabled(True)
             self.render()
             self.status.setText(f"Обработка готова • {path.name}")
             return
@@ -1474,7 +1488,7 @@ class HumanProWindow(QMainWindow):
         for path in selected_files:
             saved = self._get_photo_settings(path)
             photo_lut_settings[str(path.resolve())] = (
-                saved.get("lut_id"), int(saved.get("lut_strength", 100))
+                saved.get("lut_id"), int(saved.get("lut_strength", 0))
             )
             photo_tone_settings[str(path.resolve())] = int(saved.get("temperature", 0))
             batch_photo_strengths.setdefault(
@@ -1792,12 +1806,63 @@ class HumanProWindow(QMainWindow):
         super().resizeEvent(event)
         self.preview._refresh_scaled_pixmap()
 
+    def _set_compare_view(self, show_original: bool) -> None:
+        if self.preview_original is None:
+            return
+        self.show_mask = False
+        self.show_original = show_original
+        self.before_button.setProperty("active", show_original)
+        self.after_button.setProperty("active", not show_original)
+        for control in (self.before_button, self.after_button):
+            control.style().unpolish(control)
+            control.style().polish(control)
+        image = self.preview_original if show_original else (self.preview_result if self.preview_result is not None else self.preview_original)
+        self._show(image)
+
+    def _reset_checked_or_current(self) -> None:
+        selected = self._checked_photo_paths()
+        targets = selected or ([self.image_path] if self.image_path is not None else [])
+        if not targets:
+            return
+        current = self.image_path.resolve() if self.image_path is not None else None
+        for path in targets:
+            resolved = path.resolve()
+            self.settings.remove(self._photo_settings_key(path))
+            self.ai_enabled_paths.discard(str(resolved))
+            self.preview_cache.pop(self._preview_cache_key(path), None)
+            self.photo_strengths.pop(str(resolved), None)
+        self.settings.sync()
+        if current is not None and any(path.resolve() == current for path in targets):
+            self.strength.blockSignals(True)
+            self.strength.setValue(50)
+            self.strength.blockSignals(False)
+            self.lut_strength.blockSignals(True)
+            self.lut_strength.setValue(0)
+            self.lut_strength.blockSignals(False)
+            self.temperature_slider.blockSignals(True)
+            self.temperature_slider.setValue(0)
+            self.temperature_slider.blockSignals(False)
+            self.preset_combo.blockSignals(True)
+            self.preset_combo.setCurrentIndex(0)
+            self.preset_combo.blockSignals(False)
+            self.body_operations.clear()
+            self.body_undo_button.setEnabled(False)
+            self.body_clear_button.setEnabled(False)
+            self.ai_requested = False
+            self.preview_ai = None
+            self.ai_toggle.setProperty("applied", False)
+            self.ai_toggle.setText("Запустить AI-ретушь")
+            self.ai_toggle.setEnabled(bool(self.preview_boxes))
+            self._cache_preview_state()
+            self.render()
+        self.status.setText(f"Сброшены настройки: {len(targets)} фото • исходное изображение восстановлено")
+
     def toggle_compare(self) -> None:
         if self.preview_original is None or self.preview_result is None:
             return
         self.show_mask = False
         self.show_original = not self.show_original
-        self.compare_button.setChecked(not self.show_original)
+        self._set_compare_view(not self.show_original)
         self._show(self.preview_original if self.show_original else self.preview_result)
 
     def save_image(self) -> None:
