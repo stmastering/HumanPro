@@ -58,7 +58,7 @@ jobs:
       - name: Tests
         run: |
           pytest -q --ignore=tests/test_batch_grid.py
-          pytest -vv tests/test_batch_grid.py
+          pytest -vv --tb=long -rA tests/test_batch_grid.py
       - name: Prepare third-party licenses
         shell: pwsh
         run: |
