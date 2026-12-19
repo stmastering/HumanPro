@@ -115,8 +115,16 @@ def test_photo_selection_uses_red_circle_without_card_frame(qt_app):
         return image
 
     unchecked = render()
-    item.setCheckState(Qt.CheckState.Checked)
     item.setSelected(True)
+    qt_app.processEvents()
+    selected_without_check = render()
+    assert all(
+        selected_without_check.pixelColor(x, y) == unchecked.pixelColor(x, y)
+        for y in range(unchecked.height())
+        for x in range(unchecked.width())
+    )
+
+    item.setCheckState(Qt.CheckState.Checked)
     qt_app.processEvents()
     checked = render()
 
@@ -128,8 +136,7 @@ def test_photo_selection_uses_red_circle_without_card_frame(qt_app):
                 red_pixels += 1
     assert red_pixels >= 30
 
-    # Qt selection must not add an orange frame or otherwise alter the card:
-    # the only visual change between these renders is the circular marker.
+    # Changing the checked state changes only the circular marker.
     changed_pixels = 0
     for y in range(checked.height()):
         for x in range(checked.width()):
