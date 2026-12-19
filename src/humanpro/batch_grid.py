@@ -149,14 +149,15 @@ class BatchGrid(QListWidget):
             card = rect.adjusted(4, 3, -4, -3)
             check_rect = QRect(card.left() + 6, card.top() + 6, 24, 24)
             if check_rect.adjusted(-3, -3, 3, 3).contains(event.position().toPoint()):
-                targets = self.selectedItems() if item.isSelected() else [item]
                 state = (
                     Qt.CheckState.Unchecked
                     if item.checkState() == Qt.CheckState.Checked
                     else Qt.CheckState.Checked
                 )
-                for target in targets:
-                    target.setCheckState(state)
+                # Quick marking always affects only the clicked photo.
+                # Ctrl-selected groups are for navigation/other actions, not
+                # implicit checkbox propagation.
+                item.setCheckState(state)
                 # Checking a photo must not activate or open it.
                 event.accept()
                 return
