@@ -603,13 +603,10 @@ class HumanProWindow(QMainWindow):
         self.status.setStyleSheet("color:#b8c0ca;font-size:11px;padding:3px 4px;")
         self.queue_count = QLabel("Фотографий: 0")
         self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;padding:3px 4px;")
-        self.mark_all_button = QPushButton("Отметить всё")
-        self.unmark_all_button = QPushButton("Снять отметки")
+        self.toggle_checks_button = QPushButton("Отметить всё")
         compact_button_style = "QPushButton{padding:3px 8px;min-height:16px;font-size:10px;border-radius:5px;}"
-        self.mark_all_button.setStyleSheet(compact_button_style)
-        self.unmark_all_button.setStyleSheet(compact_button_style)
-        self.mark_all_button.clicked.connect(lambda: self._set_all_photo_checks(True))
-        self.unmark_all_button.clicked.connect(lambda: self._set_all_photo_checks(False))
+        self.toggle_checks_button.setStyleSheet(compact_button_style)
+        self.toggle_checks_button.clicked.connect(self._toggle_all_photo_checks)
         self.preview_frame = QWidget()
         preview_layout = QVBoxLayout(self.preview_frame)
         preview_layout.setContentsMargins(0, 0, 0, 0)
@@ -816,10 +813,9 @@ class HumanProWindow(QMainWindow):
         status_row = QHBoxLayout()
         status_row.setContentsMargins(2, 0, 2, 0)
         status_row.setSpacing(6)
-        status_row.addWidget(self.status, 1)
         status_row.addWidget(self.queue_count)
-        status_row.addWidget(self.mark_all_button)
-        status_row.addWidget(self.unmark_all_button)
+        status_row.addWidget(self.status, 1)
+        status_row.addWidget(self.toggle_checks_button)
         layout.addLayout(status_row)
         self.export_progress = QProgressBar()
         self.export_progress.setRange(0, 100)
@@ -1014,6 +1010,9 @@ class HumanProWindow(QMainWindow):
     def _update_photo_count(self) -> None:
         self.queue_count.setText(f"Фотографий: {len(self.batch_files)}")
 
+    def _toggle_all_photo_checks(self) -> None:
+        self._set_all_photo_checks(self._checked_photo_count() != self.queue.count())
+
     def _set_all_photo_checks(self, checked: bool) -> None:
         state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
         self.queue.blockSignals(True)
@@ -1039,6 +1038,10 @@ class HumanProWindow(QMainWindow):
 
     def _selection_changed(self, *_: object) -> None:
         checked = self._checked_photo_count()
+        self.toggle_checks_button.setText(
+            "Снять отметки" if self.queue.count() and checked == self.queue.count()
+            else "Отметить всё"
+        )
         self.apply_look_button.setEnabled(checked > 0 and bool(self.global_presets))
         self._update_run_state()
         self._highlight_queue_selection()
