@@ -1680,7 +1680,7 @@ class HumanProWindow(QMainWindow):
                 self.preview_result = apply_color_lut(
                     self.preview_result, preset_id, self.lut_strength.value()
                 )
-            except (OSError, RuntimeError, ValueError) as exc:
+            except (OSError, RuntimeError, ValueError):
                 self.status.setText("Не удалось применить цветовой профиль")
         self.preview_result = apply_white_balance(self.preview_result, self.temperature_slider.value())
         self._show(self.preview_original if self.show_original else self.preview_result)
