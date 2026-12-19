@@ -249,7 +249,7 @@ class _FilmstripDelegate(QStyledItemDelegate):
                 painter.setBrush(QColor("#35c6a5" if progress == 100 else "#e9853a"))
                 painter.drawRoundedRect(fill, 2, 2)
 
-        check_rect = QRect(card.left() + 6, card.top() + 6, 22, 22)
+        check_rect = QRect(card.left() + 6, card.top() + 6, 15, 15)
         checked = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
         painter.setPen(QPen(QColor("#ffffff"), 1))
         painter.setBrush(QColor("#e53935") if checked else QColor(10, 13, 18, 225))
