@@ -113,10 +113,12 @@ def test_run_inference_records_bounded_timing_diagnostics():
         def run(self, outputs, inputs):
             return ["ok"]
 
-    before = runtime_diagnostics()["inference_count"]
+    ort = _FakeOrt(["CPUExecutionProvider"])
+    before = runtime_diagnostics(ort)["inference_count"]
     assert run_inference(Session(), ["output"], {"input": 1}) == ["ok"]
-    diagnostics = runtime_diagnostics()
+    diagnostics = runtime_diagnostics(ort)
 
+    assert diagnostics["available_providers"] == ["CPUExecutionProvider"]
     assert diagnostics["inference_count"] == min(before + 1, 100)
     assert diagnostics["recent_inference_seconds"]
     assert diagnostics["recent_inference_seconds"][-1] >= 0

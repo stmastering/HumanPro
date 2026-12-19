@@ -65,13 +65,21 @@ def _process_memory_mb() -> float | None:
     return None
 
 
-def runtime_diagnostics() -> dict[str, object]:
-    """Return provider availability, selected providers, and fallback errors."""
-    try:
-        import onnxruntime as ort
+def runtime_diagnostics(ort: object | None = None) -> dict[str, object]:
+    """Return provider availability, selected providers, and fallback errors.
+
+    An optional runtime object keeps diagnostics independently testable without
+    loading the native ONNX Runtime extension.
+    """
+    if ort is None:
+        try:
+            import onnxruntime as ort
+        except ImportError:
+            available = []
+        else:
+            available = list(ort.get_available_providers())
+    else:
         available = list(ort.get_available_providers())
-    except ImportError:
-        available = []
     with _DIAGNOSTICS_LOCK:
         return {
             "available_providers": available,
