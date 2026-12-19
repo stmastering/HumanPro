@@ -5,6 +5,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtGui import QImage, QPainter, QPixmap
+from pathlib import Path
 from PySide6.QtWidgets import QApplication, QListView, QListWidgetItem
 
 from humanpro.batch_grid import (
@@ -20,6 +21,19 @@ from humanpro.batch_grid import (
 # can abort during garbage collection if the Python wrapper is collected
 # between tests while Qt-owned objects are still being finalized.
 _QT_APP = None
+_TEST_TMP_ROOT = None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _prepare_test_tmp_root(tmp_path_factory):
+    global _TEST_TMP_ROOT
+    _TEST_TMP_ROOT = tmp_path_factory.mktemp("batch-grid")
+
+
+def _test_tmp_path(name: str) -> Path:
+    path = _TEST_TMP_ROOT / name
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 @pytest.fixture(scope="session")
@@ -108,10 +122,10 @@ def test_filmstrip_paints_thumbnail_from_item_data(qt_app):
     queue.close()
 
 
-def test_thumbnail_worker_reads_and_emits_real_image(qt_app, tmp_path):
+def test_thumbnail_worker_reads_and_emits_real_image(qt_app):
     from humanpro.batch_grid import ThumbnailWorker
 
-    image_path = tmp_path / "миниатюра.jpg"
+    image_path = _test_tmp_path("thumbnail") / "миниатюра.jpg"
     image = QImage(320, 240, QImage.Format.Format_RGB32)
     image.fill(Qt.GlobalColor.red)
     assert image.save(str(image_path), "JPEG")
@@ -136,7 +150,7 @@ def test_thumbnail_worker_reads_and_emits_real_image(qt_app, tmp_path):
     assert not QPixmap.fromImage(thumbnail).isNull()
 
 
-def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(qt_app, tmp_path):
+def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(qt_app):
     from PySide6.QtCore import QPoint
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QListWidgetItem
@@ -146,7 +160,7 @@ def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(q
     items = []
     for index in range(2):
         item = QListWidgetItem()
-        item.setData(Qt.ItemDataRole.UserRole, str(tmp_path / f"photo-{index}.jpg"))
+        item.setData(Qt.ItemDataRole.UserRole, str(_test_tmp_path("selection") / f"photo-{index}.jpg"))
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(Qt.CheckState.Unchecked)
         item.setSizeHint(CELL_SIZE)
@@ -171,7 +185,7 @@ def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(q
     queue.close()
 
 
-def test_checkbox_is_15px_red_and_visible_after_click(qt_app, tmp_path):
+def test_checkbox_is_15px_red_and_visible_after_click(qt_app):
     from PySide6.QtCore import QPoint
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QListWidgetItem
@@ -179,7 +193,7 @@ def test_checkbox_is_15px_red_and_visible_after_click(qt_app, tmp_path):
     queue = BatchGrid()
     queue.resize(420, 140)
     item = QListWidgetItem()
-    item.setData(Qt.ItemDataRole.UserRole, str(tmp_path / "selected.jpg"))
+    item.setData(Qt.ItemDataRole.UserRole, str(_test_tmp_path("red-checkbox") / "selected.jpg"))
     item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
     item.setCheckState(Qt.CheckState.Unchecked)
     item.setSizeHint(CELL_SIZE)
@@ -215,11 +229,11 @@ def test_checkbox_is_15px_red_and_visible_after_click(qt_app, tmp_path):
     queue.close()
 
  
-def test_checkbox_is_transparent_when_unchecked_and_red_when_checked(qt_app, tmp_path):
+def test_checkbox_is_transparent_when_unchecked_and_red_when_checked(qt_app):
     queue = BatchGrid()
     queue.resize(420, 140)
     item = QListWidgetItem()
-    item.setData(Qt.ItemDataRole.UserRole, str(tmp_path / "transparent.jpg"))
+    item.setData(Qt.ItemDataRole.UserRole, str(_test_tmp_path("transparent-checkbox") / "transparent.jpg"))
     item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
     item.setCheckState(Qt.CheckState.Unchecked)
     item.setSizeHint(CELL_SIZE)

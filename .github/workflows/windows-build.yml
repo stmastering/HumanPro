@@ -56,7 +56,9 @@ jobs:
             }
           }
       - name: Tests
-        run: pytest -q
+        run: |
+          pytest -q --ignore=tests/test_batch_grid.py
+          pytest -q tests/test_batch_grid.py
       - name: Prepare third-party licenses
         shell: pwsh
         run: |
