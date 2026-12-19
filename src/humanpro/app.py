@@ -1180,7 +1180,7 @@ class HumanProWindow(QMainWindow):
                 self.preset_combo.setCurrentIndex(max(0, lut_index))
                 self.preset_combo.blockSignals(False)
                 self.lut_strength.blockSignals(True)
-                self.lut_strength.setValue(int(preset.get("lut_strength", 100)))
+                self.lut_strength.setValue(int(preset.get("lut_strength", 0)))
                 self.lut_strength.blockSignals(False)
                 self.render()
 
@@ -1313,9 +1313,11 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.setEnabled(False)
         self.render()
         self.show_mask = False
-        self.compare_button.setChecked(True)
+        self._set_compare_view(True)
         self.export_button.setEnabled(True)
-        self.compare_button.setEnabled(False)
+        self.before_button.setEnabled(False)
+        self.after_button.setEnabled(False)
+        self.reset_button.setEnabled(False)
         for worker in self.preview_workers:
             worker.cancel()
         self.preview_generation += 1
@@ -1386,7 +1388,9 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.setEnabled(bool(np.any(mask)))
         self.ai_toggle.setText("Запустить AI-ретушь")
         self.body_toggle.setEnabled(False)
-        self.compare_button.setEnabled(True)
+        self.before_button.setEnabled(True)
+        self.after_button.setEnabled(True)
+        self.reset_button.setEnabled(True)
         self.render()
         if np.any(mask):
             self.status.setText("Лицо найдено • AI-ретушь можно запустить кнопкой")
