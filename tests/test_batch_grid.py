@@ -134,7 +134,7 @@ def test_photo_selection_uses_red_circle_without_card_frame(qt_app):
             color = checked.pixelColor(x, y)
             if color.red() > 180 and color.green() < 90 and color.blue() < 90:
                 red_pixels += 1
-    assert red_pixels >= 30
+    assert red_pixels >= 20
 
     # Changing the checked state changes only the circular marker.
     changed_pixels = 0
@@ -142,7 +142,7 @@ def test_photo_selection_uses_red_circle_without_card_frame(qt_app):
         for x in range(checked.width()):
             if checked.pixelColor(x, y) != unchecked.pixelColor(x, y):
                 changed_pixels += 1
-    assert 30 <= changed_pixels <= 500
+    assert 20 <= changed_pixels <= 250
     queue.close()
 
 

@@ -21,6 +21,7 @@ SUPPORTED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".tif", ".tiff", *RAW_SUFFIXES}
 THUMBNAIL_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 PROGRESS_ROLE = int(Qt.ItemDataRole.UserRole) + 2
 PROGRESS_STATUS_ROLE = int(Qt.ItemDataRole.UserRole) + 3
+ACTIVE_PHOTO_ROLE = int(Qt.ItemDataRole.UserRole) + 4
 TILE_SIZE = QSize(124, 88)
 CELL_SIZE = QSize(136, 100)
 
@@ -213,7 +214,11 @@ class _FilmstripDelegate(QStyledItemDelegate):
         card_path = QPainterPath()
         card_path.addRoundedRect(card.toRectF(), 11, 11)
         painter.fillPath(card_path, QColor("#20242a"))
-        if hovered:
+        if index.data(ACTIVE_PHOTO_ROLE):
+            painter.setPen(QPen(QColor("#e8792e"), 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(card_path)
+        elif hovered:
             painter.setPen(QPen(QColor("#515a66"), 1))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPath(card_path)
@@ -247,7 +252,7 @@ class _FilmstripDelegate(QStyledItemDelegate):
                 painter.setBrush(QColor("#35c6a5" if progress == 100 else "#e9853a"))
                 painter.drawRoundedRect(fill, 2, 2)
 
-        check_rect = QRect(card.left() + 6, card.top() + 6, 18, 18)
+        check_rect = QRect(card.left() + 6, card.top() + 6, 10, 10)
         check_state = index.data(Qt.ItemDataRole.CheckStateRole)
         checked = (
             check_state == Qt.CheckState.Checked
@@ -260,7 +265,6 @@ class _FilmstripDelegate(QStyledItemDelegate):
             close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
             painter.setPen(QPen(QColor("#ffffff"), 1))
             painter.setBrush(QColor(20, 23, 28, 220))
-            painter.drawEllipse(close_rect)
             painter.setPen(QColor("#f1f3f5"))
             painter.drawText(close_rect, Qt.AlignmentFlag.AlignCenter, "×")
         painter.restore()

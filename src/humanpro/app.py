@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from humanpro.abpn import get_abpn_engine
 from humanpro.batch_grid import (
     CELL_SIZE,
+    ACTIVE_PHOTO_ROLE,
     THUMBNAIL_ROLE,
     BatchGrid,
     ThumbnailWorker,
@@ -598,12 +599,17 @@ class HumanProWindow(QMainWindow):
 
         self.preview = ZoomableImageLabel()
         self.preview.body_frame_changed.connect(self._set_body_frame)
-        self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
-        # Keep the internal status target for diagnostics, but do not show a
-        # permanent service strip in the user interface.
-        self.status.hide()
-        self.queue_count = QLabel("0 ФОТО")
-        self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;letter-spacing:1px;padding:3px 4px;")
+        self.status = QLabel("Добавьте фотографии")
+        self.status.setStyleSheet("color:#b8c0ca;font-size:11px;padding:3px 4px;")
+        self.queue_count = QLabel("Фотографий: 0")
+        self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;padding:3px 4px;")
+        self.mark_all_button = QPushButton("Отметить всё")
+        self.unmark_all_button = QPushButton("Снять отметки")
+        compact_button_style = "QPushButton{padding:3px 8px;min-height:16px;font-size:10px;border-radius:5px;}"
+        self.mark_all_button.setStyleSheet(compact_button_style)
+        self.unmark_all_button.setStyleSheet(compact_button_style)
+        self.mark_all_button.clicked.connect(lambda: self._set_all_photo_checks(True))
+        self.unmark_all_button.clicked.connect(lambda: self._set_all_photo_checks(False))
         self.preview_frame = QWidget()
         preview_layout = QVBoxLayout(self.preview_frame)
         preview_layout.setContentsMargins(0, 0, 0, 0)
@@ -733,7 +739,6 @@ class HumanProWindow(QMainWindow):
         self.brand_label.clicked.connect(self.show_about)
         top.addWidget(self.brand_label)
         top.addWidget(self.open_button)
-        top.addWidget(self.queue_count)
         top.addStretch(1)
         top.addWidget(self.export_button)
         top.addWidget(self.run_button)
@@ -807,8 +812,15 @@ class HumanProWindow(QMainWindow):
         layout.setSpacing(8)
         layout.addLayout(top)
         layout.addWidget(self.workspace_splitter, 1)
-        self.queue_count.show()
         layout.addWidget(self.queue)
+        status_row = QHBoxLayout()
+        status_row.setContentsMargins(2, 0, 2, 0)
+        status_row.setSpacing(6)
+        status_row.addWidget(self.status, 1)
+        status_row.addWidget(self.queue_count)
+        status_row.addWidget(self.mark_all_button)
+        status_row.addWidget(self.unmark_all_button)
+        layout.addLayout(status_row)
         self.export_progress = QProgressBar()
         self.export_progress.setRange(0, 100)
         self.export_progress.setValue(0)
@@ -919,7 +931,7 @@ class HumanProWindow(QMainWindow):
             self.queue.addItem(item)
 
 
-        self.queue_count.setText(f"{len(self.batch_files)} ФОТО")
+        self._update_photo_count()
         self._selection_changed()
         if added:
             self.queue.setCurrentRow(first_new_row)
@@ -947,7 +959,7 @@ class HumanProWindow(QMainWindow):
             self.queue.setCurrentRow(-1)
             self._clear_active_photo()
         self._sync_batch_order()
-        self.status.setText(f"{len(self.batch_files)} ФОТО")
+        self._update_photo_count()
 
     def _clear_active_photo(self) -> None:
         self.preview_generation += 1
@@ -981,7 +993,7 @@ class HumanProWindow(QMainWindow):
         self.body_toggle.setEnabled(False)
         self.body_undo_button.setEnabled(False)
         self.body_clear_button.setEnabled(False)
-        self.status.setText("Готово • добавьте фотографию")
+        self.status.setText("Добавьте фотографию")
 
     def _thumbnail_ready(self, filename: str, image: QImage, width: int, height: int) -> None:
         for index in range(self.queue.count()):
@@ -998,6 +1010,19 @@ class HumanProWindow(QMainWindow):
         self.thumbnail_workers = [
             worker for worker in self.thumbnail_workers if worker.isRunning()
         ]
+
+    def _update_photo_count(self) -> None:
+        self.queue_count.setText(f"Фотографий: {len(self.batch_files)}")
+
+    def _set_all_photo_checks(self, checked: bool) -> None:
+        state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        self.queue.blockSignals(True)
+        try:
+            for row in range(self.queue.count()):
+                self.queue.item(row).setCheckState(state)
+        finally:
+            self.queue.blockSignals(False)
+        self._selection_changed()
 
     def _checked_photo_count(self) -> int:
         return sum(
@@ -1087,6 +1112,9 @@ class HumanProWindow(QMainWindow):
                 self.render()
 
     def _highlight_queue_selection(self, *_: object) -> None:
+        active_row = self.queue.currentRow()
+        for row in range(self.queue.count()):
+            self.queue.item(row).setData(ACTIVE_PHOTO_ROLE, row == active_row)
         self.queue.viewport().update()
 
     def _sync_batch_order(self, *_: object) -> None:
