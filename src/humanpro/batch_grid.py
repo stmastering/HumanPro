@@ -104,7 +104,7 @@ class BatchGrid(QListWidget):
         self.setMovement(QListView.Movement.Static)
         self.setUniformItemSizes(False)
         self.setIconSize(QSize(1, 1))
-        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
@@ -159,12 +159,6 @@ class BatchGrid(QListWidget):
                 # implicit checkbox propagation.
                 item.setCheckState(state)
                 # Checking a photo must not activate or open it.
-                event.accept()
-                return
-            if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-                # Ctrl+Click changes selection only. Checkboxes are independent
-                # until the user clicks one while a group is selected.
-                super().mousePressEvent(event)
                 event.accept()
                 return
             close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
