@@ -16,10 +16,18 @@ from humanpro.batch_grid import (
 )
 
 
-@pytest.fixture
+# Keep the QApplication wrapper alive for the entire test module.  PySide
+# can abort during garbage collection if the Python wrapper is collected
+# between tests while Qt-owned objects are still being finalized.
+_QT_APP = None
+
+
+@pytest.fixture(scope="session")
 def qt_app():
-    app = QApplication.instance() or QApplication([])
-    yield app
+    global _QT_APP
+    if _QT_APP is None:
+        _QT_APP = QApplication.instance() or QApplication([])
+    yield _QT_APP
 
 
 def test_portrait_photo_uses_fixed_filmstrip_tile():
