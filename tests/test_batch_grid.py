@@ -156,3 +156,43 @@ def test_ctrl_click_selects_without_checking_and_checkbox_applies_to_selection(q
     QTest.mouseClick(queue.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, check_point)
     assert all(item.checkState() == Qt.CheckState.Unchecked for item in items)
     queue.close()
+
+
+def test_checkbox_is_15px_red_and_visible_after_click(qt_app, tmp_path):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QListWidgetItem
+
+    queue = BatchGrid()
+    queue.resize(420, 140)
+    item = QListWidgetItem()
+    item.setData(Qt.ItemDataRole.UserRole, str(tmp_path / "selected.jpg"))
+    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+    item.setCheckState(Qt.CheckState.Unchecked)
+    item.setSizeHint(CELL_SIZE)
+    queue.addItem(item)
+    queue.show()
+    qt_app.processEvents()
+
+    item_rect = queue.visualItemRect(item)
+    # The 15x15 checkbox is inset by 10x9 px from the item rectangle.
+    click_point = item_rect.topLeft() + QPoint(17, 16)
+    QTest.mouseClick(
+        queue.viewport(), Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier, click_point,
+    )
+    qt_app.processEvents()
+    assert item.checkState() == Qt.CheckState.Checked
+
+    rendered = QImage(queue.viewport().size(), QImage.Format.Format_ARGB32)
+    rendered.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(rendered)
+    queue.viewport().render(painter, QPoint())
+    painter.end()
+
+    check_left = item_rect.left() + 10
+    check_top = item_rect.top() + 9
+    red_pixel = rendered.pixelColor(check_left + 3, check_top + 3)
+    assert red_pixel.red() > 180
+    assert red_pixel.red() > red_pixel.green() * 1.8
+    queue.close()
