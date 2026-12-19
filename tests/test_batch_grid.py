@@ -175,7 +175,6 @@ def test_checkbox_is_15px_red_and_visible_after_click(qt_app, tmp_path):
     qt_app.processEvents()
 
     item_rect = queue.visualItemRect(item)
-    # The 15x15 checkbox is inset by 10x9 px from the item rectangle.
     click_point = item_rect.topLeft() + QPoint(17, 16)
     QTest.mouseClick(
         queue.viewport(), Qt.MouseButton.LeftButton,
