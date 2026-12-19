@@ -599,11 +599,18 @@ class HumanProWindow(QMainWindow):
         self.preview = ZoomableImageLabel()
         self.preview.body_frame_changed.connect(self._set_body_frame)
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
-        # Keep the internal status target for diagnostics, but do not show a
-        # permanent service strip in the user interface.
-        self.status.hide()
-        self.queue_count = QLabel("0 ФОТО")
-        self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;letter-spacing:1px;padding:3px 4px;")
+        self.status.setStyleSheet("color:#b8c0ca;font-size:11px;padding:3px 4px;")
+        self.status.setMinimumWidth(0)
+        self.queue_count = QLabel("Фотографий: 0")
+        self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;padding:3px 6px;")
+        self.select_all_button = QPushButton("Выделить все")
+        self.select_all_button.setFixedHeight(24)
+        self.select_all_button.setStyleSheet(
+            "QPushButton { background:#30353d; color:#dce1e7; border:1px solid #48515c; "
+            "border-radius:6px; padding:2px 8px; font-size:10px; font-weight:600; }"
+            "QPushButton:hover { background:#3a414a; border-color:#687583; }"
+        )
+        self.select_all_button.clicked.connect(self._select_all_photos)
         self.preview_frame = QWidget()
         preview_layout = QVBoxLayout(self.preview_frame)
         preview_layout.setContentsMargins(0, 0, 0, 0)
@@ -640,7 +647,7 @@ class HumanProWindow(QMainWindow):
 
         self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
-        self.preview_timer.setInterval(12)
+        self.preview_timer.setInterval(25)
         self.preview_timer.timeout.connect(self.render)
         self.settings = QSettings("AP", "Auto-Portraits")
         self.global_presets = self.settings.value("global_presets", {})
@@ -674,7 +681,7 @@ class HumanProWindow(QMainWindow):
         self.add_lut_button = QPushButton("Добавить LUT")
         self.temperature_slider = QSlider(Qt.Orientation.Horizontal)
         self.temperature_slider.setRange(-100, 100)
-        self.temperature_slider.setTracking(True)
+        self.temperature_slider.setTracking(False)
         self.temperature_slider.setSingleStep(1)
         self.temperature_slider.setPageStep(5)
         self.temperature_slider.valueChanged.connect(self._white_balance_changed)
@@ -733,7 +740,6 @@ class HumanProWindow(QMainWindow):
         self.brand_label.clicked.connect(self.show_about)
         top.addWidget(self.brand_label)
         top.addWidget(self.open_button)
-        top.addWidget(self.queue_count)
         top.addStretch(1)
         top.addWidget(self.export_button)
         top.addWidget(self.run_button)
@@ -807,8 +813,14 @@ class HumanProWindow(QMainWindow):
         layout.setSpacing(8)
         layout.addLayout(top)
         layout.addWidget(self.workspace_splitter, 1)
-        self.queue_count.show()
         layout.addWidget(self.queue)
+        status_line = QHBoxLayout()
+        status_line.setContentsMargins(2, 0, 2, 0)
+        status_line.setSpacing(8)
+        status_line.addWidget(self.status, 1)
+        status_line.addWidget(self.queue_count)
+        status_line.addWidget(self.select_all_button)
+        layout.addLayout(status_line)
         self.export_progress = QProgressBar()
         self.export_progress.setRange(0, 100)
         self.export_progress.setValue(0)
@@ -919,7 +931,6 @@ class HumanProWindow(QMainWindow):
             self.queue.addItem(item)
 
 
-        self.queue_count.setText(f"{len(self.batch_files)} ФОТО")
         self._selection_changed()
         if added:
             self.queue.setCurrentRow(first_new_row)
@@ -947,7 +958,7 @@ class HumanProWindow(QMainWindow):
             self.queue.setCurrentRow(-1)
             self._clear_active_photo()
         self._sync_batch_order()
-        self.status.setText(f"{len(self.batch_files)} ФОТО")
+        self._selection_changed()
 
     def _clear_active_photo(self) -> None:
         self.preview_generation += 1
@@ -1013,6 +1024,7 @@ class HumanProWindow(QMainWindow):
         ]
 
     def _selection_changed(self, *_: object) -> None:
+        self.queue_count.setText(f"Фотографий: {len(self.batch_files)}")
         checked = self._checked_photo_count()
         self.apply_look_button.setEnabled(checked > 0 and bool(self.global_presets))
         self._update_run_state()
@@ -1021,6 +1033,11 @@ class HumanProWindow(QMainWindow):
     def _white_balance_changed(self, *_: object) -> None:
         self._save_current_photo_settings()
         self._schedule_render()
+
+    def _select_all_photos(self) -> None:
+        for row in range(self.queue.count()):
+            self.queue.item(row).setCheckState(Qt.CheckState.Checked)
+        self._selection_changed()
 
     def _auto_white_balance(self) -> None:
         if self.preview_original is None:

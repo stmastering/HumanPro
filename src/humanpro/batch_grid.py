@@ -146,7 +146,7 @@ class BatchGrid(QListWidget):
         if item is not None and event.button() == Qt.MouseButton.LeftButton:
             rect = self.visualItemRect(item)
             card = rect.adjusted(4, 3, -4, -3)
-            check_rect = QRect(card.left() + 6, card.top() + 6, 28, 28)
+            check_rect = QRect(card.left() + 6, card.top() + 6, 22, 22)
             if check_rect.adjusted(-3, -3, 3, 3).contains(event.position().toPoint()):
                 targets = self.selectedItems() if item.isSelected() else [item]
                 state = (
@@ -166,7 +166,7 @@ class BatchGrid(QListWidget):
                 super().mousePressEvent(event)
                 event.accept()
                 return
-            close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
+            close_rect = QRect(card.right() - 19, card.top() + 5, 13, 13)
             if close_rect.adjusted(-3, -3, 3, 3).contains(event.position().toPoint()):
                 self.remove_requested.emit(str(item.data(Qt.ItemDataRole.UserRole)))
                 event.accept()
@@ -258,10 +258,8 @@ class _FilmstripDelegate(QStyledItemDelegate):
             painter.drawLine(check_rect.left() + 7, check_rect.center().y(), check_rect.left() + 12, check_rect.bottom() - 8)
             painter.drawLine(check_rect.left() + 12, check_rect.bottom() - 8, check_rect.right() - 6, check_rect.top() + 7)
         if hovered or selected:
-            close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
-            painter.setPen(QPen(QColor("#ffffff"), 1))
-            painter.setBrush(QColor(20, 23, 28, 220))
-            painter.drawEllipse(close_rect)
-            painter.setPen(QColor("#f1f3f5"))
-            painter.drawText(close_rect, Qt.AlignmentFlag.AlignCenter, "×")
+            close_rect = QRect(card.right() - 19, card.top() + 5, 13, 13)
+            painter.setPen(QPen(QColor("#ffffff"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawLine(close_rect.topLeft() + QSize(3, 3), close_rect.bottomRight() - QSize(3, 3))
+            painter.drawLine(close_rect.topRight() + QSize(-3, 3), close_rect.bottomLeft() + QSize(3, -3))
         painter.restore()
