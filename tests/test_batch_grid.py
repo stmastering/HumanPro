@@ -95,6 +95,50 @@ def test_filmstrip_paints_thumbnail_from_item_data(qt_app):
     queue.close()
 
 
+def test_photo_selection_uses_red_circle_without_card_frame(qt_app):
+    queue = BatchGrid()
+    queue.resize(240, 140)
+    item = QListWidgetItem()
+    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+    item.setCheckState(Qt.CheckState.Unchecked)
+    item.setSizeHint(CELL_SIZE)
+    queue.addItem(item)
+    queue.show()
+    qt_app.processEvents()
+
+    def render():
+        image = QImage(queue.viewport().size(), QImage.Format.Format_ARGB32)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        queue.viewport().render(painter, QPoint())
+        painter.end()
+        return image
+
+    unchecked = render()
+    item.setCheckState(Qt.CheckState.Checked)
+    item.setSelected(True)
+    qt_app.processEvents()
+    checked = render()
+
+    red_pixels = 0
+    for y in range(checked.height()):
+        for x in range(checked.width()):
+            color = checked.pixelColor(x, y)
+            if color.red() > 180 and color.green() < 90 and color.blue() < 90:
+                red_pixels += 1
+    assert red_pixels >= 30
+
+    # Qt selection must not add an orange frame or otherwise alter the card:
+    # the only visual change between these renders is the circular marker.
+    changed_pixels = 0
+    for y in range(checked.height()):
+        for x in range(checked.width()):
+            if checked.pixelColor(x, y) != unchecked.pixelColor(x, y):
+                changed_pixels += 1
+    assert 30 <= changed_pixels <= 500
+    queue.close()
+
+
 def test_thumbnail_worker_reads_and_emits_real_image(qt_app, tmp_path):
     from humanpro.batch_grid import ThumbnailWorker
 
