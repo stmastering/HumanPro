@@ -58,14 +58,16 @@ jobs:
       - name: Tests
         run: |
           pytest -q --ignore=tests/test_batch_grid.py
-          pytest -vv --tb=long -rA -s tests/test_batch_grid.py 2>&1 | Tee-Object -FilePath gui-tests.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pytest -vv --tb=long -rA -s --junitxml=gui-tests-junit.xml tests/test_batch_grid.py *> gui-tests.log
+          $testExitCode = $LASTEXITCODE
+          Get-Content gui-tests.log
+          if ($testExitCode -ne 0) { exit $testExitCode }
       - name: Upload GUI test diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gui-test-diagnostics
-          path: gui-tests.log
+          path: |\n            gui-tests.log\n            gui-tests-junit.xml
           if-no-files-found: ignore
       - name: Prepare third-party licenses
         shell: pwsh
