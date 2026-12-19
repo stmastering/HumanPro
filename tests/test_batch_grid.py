@@ -84,7 +84,12 @@ def test_filmstrip_paints_thumbnail_from_item_data(qt_app):
     rendered = QImage(queue.viewport().size(), QImage.Format.Format_ARGB32)
     rendered.fill(Qt.GlobalColor.transparent)
     painter = QPainter(rendered)
-    queue.viewport().render(painter, QPoint())
+    option = queue.viewOptions()
+    option.rect = item_rect
+    option.widget = queue
+    queue.itemDelegate().paint(
+        painter, option, queue.indexFromItem(item)
+    )
     painter.end()
     assert any(
         rendered.pixelColor(x, y).red() > 180
@@ -217,7 +222,12 @@ def test_checkbox_is_transparent_when_unchecked_and_red_when_checked(qt_app, tmp
         image = QImage(queue.viewport().size(), QImage.Format.Format_ARGB32)
         image.fill(Qt.GlobalColor.transparent)
         painter = QPainter(image)
-        queue.viewport().render(painter, QPoint())
+        option = queue.viewOptions()
+        option.rect = item_rect
+        option.widget = queue
+        queue.itemDelegate().paint(
+            painter, option, queue.indexFromItem(item)
+        )
         painter.end()
         return image
 
