@@ -627,7 +627,12 @@ class HumanProWindow(QMainWindow):
         self.body_strength = QSlider(Qt.Orientation.Horizontal)
         self.body_strength.setRange(1, 100)
         self.body_strength.setValue(30)
+        self.body_strength_percent = QLabel("30%")
+        self.body_strength_percent.setMinimumWidth(42)
         self.body_strength.valueChanged.connect(self.render)
+        self.body_strength.valueChanged.connect(
+            lambda value: self.body_strength_percent.setText(f"{value}%")
+        )
         self.lock_background = QCheckBox("Lock Background • защита фона")
         self.lock_background.setChecked(True)
         self.body_undo_button = QPushButton("Отменить шаг")
@@ -658,18 +663,28 @@ class HumanProWindow(QMainWindow):
         self.strength.setRange(0, 100)
         self.strength.setValue(80)
         self.strength.setTracking(False)
+        self.strength_percent = QLabel("80%")
+        self.strength_percent.setMinimumWidth(42)
         self.strength.valueChanged.connect(self._strength_changed)
+        self.strength.valueChanged.connect(
+            lambda value: self.strength_percent.setText(f"{value}%")
+        )
         self.ai_toggle = QPushButton("Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
         self.ai_toggle.setToolTip("Запустить нейросетевую ретушь только по нажатию")
         self.ai_toggle.setProperty("applied", False)
-        self.ai_toggle.clicked.connect(lambda: self._toggle_ai(True))
+        self.ai_toggle.clicked.connect(self._run_ai_action)
         self.lut_strength = QSlider(Qt.Orientation.Horizontal)
         self.lut_strength.setRange(0, 100)
         self.lut_strength.setValue(100)
         self.lut_strength.setTracking(False)
+        self.lut_strength_percent = QLabel("100%")
+        self.lut_strength_percent.setMinimumWidth(42)
         self.lut_strength.setEnabled(False)
         self.lut_strength.valueChanged.connect(self._lut_strength_changed)
+        self.lut_strength.valueChanged.connect(
+            lambda value: self.lut_strength_percent.setText(f"{value}%")
+        )
         self.preset_combo = QComboBox()
         self.preset_combo.addItem("Без LUT", None)
         self._reload_lut_presets()
@@ -677,10 +692,15 @@ class HumanProWindow(QMainWindow):
         self.add_lut_button = QPushButton("Добавить LUT")
         self.temperature_slider = QSlider(Qt.Orientation.Horizontal)
         self.temperature_slider.setRange(-100, 100)
-        self.temperature_slider.setTracking(True)
+        self.temperature_slider.setTracking(False)
         self.temperature_slider.setSingleStep(1)
         self.temperature_slider.setPageStep(5)
+        self.temperature_percent = QLabel("+0%")
+        self.temperature_percent.setMinimumWidth(42)
         self.temperature_slider.valueChanged.connect(self._white_balance_changed)
+        self.temperature_slider.valueChanged.connect(
+            lambda value: self.temperature_percent.setText(f"{value:+d}%")
+        )
         self.auto_wb_button = QPushButton("Авто баланс белого")
         self.auto_wb_button.clicked.connect(self._auto_white_balance)
         self.save_look_button = QPushButton("Сохранить общий пресет…")
@@ -744,16 +764,25 @@ class HumanProWindow(QMainWindow):
         retouch_layout = QVBoxLayout(retouch_group)
         retouch_layout.addWidget(self.ai_toggle)
         retouch_layout.addWidget(QLabel("Степень ретуши"))
-        retouch_layout.addWidget(self.strength)
+        strength_row = QHBoxLayout()
+        strength_row.addWidget(self.strength, 1)
+        strength_row.addWidget(self.strength_percent)
+        retouch_layout.addLayout(strength_row)
         color_group = QGroupBox("Цвет")
         color_layout = QVBoxLayout(color_group)
         color_layout.addWidget(QLabel("Цветовой LUT"))
         color_layout.addWidget(self.preset_combo)
         color_layout.addWidget(QLabel("Сила LUT"))
-        color_layout.addWidget(self.lut_strength)
+        lut_strength_row = QHBoxLayout()
+        lut_strength_row.addWidget(self.lut_strength, 1)
+        lut_strength_row.addWidget(self.lut_strength_percent)
+        color_layout.addLayout(lut_strength_row)
         color_layout.addWidget(self.add_lut_button)
         color_layout.addWidget(QLabel("Баланс белого • температура"))
-        color_layout.addWidget(self.temperature_slider)
+        temperature_row = QHBoxLayout()
+        temperature_row.addWidget(self.temperature_slider, 1)
+        temperature_row.addWidget(self.temperature_percent)
+        color_layout.addLayout(temperature_row)
         color_layout.addWidget(self.auto_wb_button)
         color_layout.addWidget(self.save_look_button)
         color_layout.addWidget(self.apply_look_button)
@@ -1390,7 +1419,7 @@ class HumanProWindow(QMainWindow):
             and self.worker is None and self.export_worker is None
         )
 
-    def run_batch(self) -> None:
+    def run_batch(self, ai_for_files: set[str] | None = None) -> None:
         selected_files = self._checked_photo_paths()
         if (
             not selected_files
@@ -1424,7 +1453,7 @@ class HumanProWindow(QMainWindow):
             )
         self.worker = BatchWorker(
             selected_files, self.output_dir, batch_photo_strengths,
-            set(self.ai_enabled_paths), self.preset_combo.currentData(),
+            set(self.ai_enabled_paths) | (ai_for_files or set()), self.preset_combo.currentData(),
             self.lut_strength.value(), photo_lut_settings, photo_tone_settings,
         )
         self.export_progress.setRange(0, 1000)
@@ -1514,6 +1543,14 @@ class HumanProWindow(QMainWindow):
             event.accept()
             return
         super().keyPressEvent(event)
+
+    def _run_ai_action(self) -> None:
+        selected = self._checked_photo_paths()
+        if selected:
+            # BatchWorker performs AI for every checked photo during export.
+            self.run_batch({str(path.resolve()) for path in selected})
+            return
+        self._toggle_ai(True)
 
     def _toggle_ai(self, enabled: bool = True) -> None:
         if self.preview_original is None or self.preview_mask is None:
