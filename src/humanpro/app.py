@@ -86,6 +86,23 @@ def prepare_mask(image: np.ndarray, masker: FaceMasker,
         return build_portrait_mask(image, masker, None)
 
 
+class ResettableSlider(QSlider):
+    """Slider that restores its configured default on a left-button double click."""
+
+    def __init__(
+        self, orientation: Qt.Orientation, reset_value: int, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(orientation, parent)
+        self.reset_value = reset_value
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.setValue(self.reset_value)
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+
 class ZoomableImageLabel(QLabel):
     """Photo viewport with a fixed-height, width-adjustable reshape frame."""
 
@@ -359,7 +376,7 @@ class BatchWorker(QThread):
                                 self.photo_progress.emit(str(source_path), 28, "AI-ретушь")
                                 result = engine.retouch(
                                     image, mask, boxes,
-                                    strength=self.strengths.get(str(source_path.resolve()), 80) / 100.0,
+                                    strength=self.strengths.get(str(source_path.resolve()), 50) / 100.0,
                                     progress=lambda done, count, source_path=source_path: self.photo_progress.emit(
                                         str(source_path), 30 + round(60 * done / count),
                                         f"AI-ретушь {done}/{count}",
@@ -662,9 +679,9 @@ class HumanProWindow(QMainWindow):
             self.output_dir = Path(str(saved_output_dir))
         self.photo_strengths: dict[str, int] = {}
         self.white_balance_temperature = 0
-        self.strength = QSlider(Qt.Orientation.Horizontal)
+        self.strength = ResettableSlider(Qt.Orientation.Horizontal, reset_value=50)
         self.strength.setRange(0, 100)
-        self.strength.setValue(80)
+        self.strength.setValue(50)
         self.strength.setTracking(False)
         self.strength_percent = QLabel("80%")
         self.strength_percent.setMinimumWidth(42)
@@ -1264,7 +1281,7 @@ class HumanProWindow(QMainWindow):
         self.queue.set_photo_progress(str(path), -1)
         photo_settings = self._get_photo_settings(path)
         self.strength.blockSignals(True)
-        self.strength.setValue(int(photo_settings.get("retouch_strength", 80)))
+        self.strength.setValue(int(photo_settings.get("retouch_strength", 50)))
         self.strength.blockSignals(False)
         self.preset_combo.blockSignals(True)
         lut_index = self.preset_combo.findData(photo_settings.get("lut_id"))
@@ -1461,7 +1478,7 @@ class HumanProWindow(QMainWindow):
             )
             photo_tone_settings[str(path.resolve())] = int(saved.get("temperature", 0))
             batch_photo_strengths.setdefault(
-                str(path.resolve()), int(saved.get("retouch_strength", 80))
+                str(path.resolve()), int(saved.get("retouch_strength", 50))
             )
         self.worker = BatchWorker(
             selected_files, self.output_dir, batch_photo_strengths,
