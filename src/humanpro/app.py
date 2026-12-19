@@ -640,7 +640,7 @@ class HumanProWindow(QMainWindow):
 
         self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
-        self.preview_timer.setInterval(25)
+        self.preview_timer.setInterval(12)
         self.preview_timer.timeout.connect(self.render)
         self.settings = QSettings("AP", "Auto-Portraits")
         self.global_presets = self.settings.value("global_presets", {})
@@ -674,6 +674,9 @@ class HumanProWindow(QMainWindow):
         self.add_lut_button = QPushButton("Добавить LUT")
         self.temperature_slider = QSlider(Qt.Orientation.Horizontal)
         self.temperature_slider.setRange(-100, 100)
+        self.temperature_slider.setTracking(True)
+        self.temperature_slider.setSingleStep(1)
+        self.temperature_slider.setPageStep(5)
         self.temperature_slider.valueChanged.connect(self._white_balance_changed)
         self.auto_wb_button = QPushButton("Авто баланс белого")
         self.auto_wb_button.clicked.connect(self._auto_white_balance)
@@ -685,9 +688,6 @@ class HumanProWindow(QMainWindow):
         self.preset_combo.setEnabled(False)
         self.preset_combo.currentIndexChanged.connect(self._preset_changed)
 
-        self.select_all_button = QPushButton("Выбрать все")
-        self.select_all_button.clicked.connect(self._toggle_select_all)
-        self.select_all_button.setFixedHeight(28)
         self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
         self.compare_button = QPushButton("До / После")
@@ -808,10 +808,6 @@ class HumanProWindow(QMainWindow):
         layout.addLayout(top)
         layout.addWidget(self.workspace_splitter, 1)
         self.queue_count.show()
-        filmstrip_header = QHBoxLayout()
-        filmstrip_header.addStretch(1)
-        filmstrip_header.addWidget(self.select_all_button)
-        layout.addLayout(filmstrip_header)
         layout.addWidget(self.queue)
         self.export_progress = QProgressBar()
         self.export_progress.setRange(0, 100)
@@ -1018,26 +1014,9 @@ class HumanProWindow(QMainWindow):
 
     def _selection_changed(self, *_: object) -> None:
         checked = self._checked_photo_count()
-        self.select_all_button.setText(
-            "Снять выделение" if checked == self.queue.count() and checked else "Выбрать все"
-        )
         self.apply_look_button.setEnabled(checked > 0 and bool(self.global_presets))
         self._update_run_state()
         self._highlight_queue_selection()
-
-    def _toggle_select_all(self) -> None:
-        select_all = any(
-            self.queue.item(row).checkState() != Qt.CheckState.Checked
-            for row in range(self.queue.count())
-        )
-        state = Qt.CheckState.Checked if select_all else Qt.CheckState.Unchecked
-        self.queue.blockSignals(True)
-        try:
-            for row in range(self.queue.count()):
-                self.queue.item(row).setCheckState(state)
-        finally:
-            self.queue.blockSignals(False)
-        self._selection_changed()
 
     def _white_balance_changed(self, *_: object) -> None:
         self._save_current_photo_settings()
@@ -1468,7 +1447,6 @@ class HumanProWindow(QMainWindow):
         ):
             button.setEnabled(not busy)
         self.queue.setEnabled(not busy)
-        self.select_all_button.setEnabled(not busy and self.queue.count() > 0)
         self.preset_combo.setEnabled(not busy and self.original is not None)
         self.lut_strength.setEnabled(not busy and self.original is not None)
         self.run_button.setEnabled(

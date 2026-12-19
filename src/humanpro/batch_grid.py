@@ -146,7 +146,7 @@ class BatchGrid(QListWidget):
         if item is not None and event.button() == Qt.MouseButton.LeftButton:
             rect = self.visualItemRect(item)
             card = rect.adjusted(4, 3, -4, -3)
-            check_rect = QRect(card.left() + 5, card.top() + 5, 22, 22)
+            check_rect = QRect(card.left() + 6, card.top() + 6, 28, 28)
             if check_rect.adjusted(-3, -3, 3, 3).contains(event.position().toPoint()):
                 targets = self.selectedItems() if item.isSelected() else [item]
                 state = (
@@ -248,15 +248,15 @@ class _FilmstripDelegate(QStyledItemDelegate):
                 painter.setBrush(QColor("#35c6a5" if progress == 100 else "#e9853a"))
                 painter.drawRoundedRect(fill, 2, 2)
 
-        check_rect = QRect(card.left() + 5, card.top() + 5, 22, 22)
+        check_rect = QRect(card.left() + 6, card.top() + 6, 28, 28)
         checked = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
-        painter.setPen(QPen(QColor('#ffffff'), 1))
-        painter.setBrush(QColor('#e9853a') if checked else QColor(20, 23, 28, 190))
-        painter.drawRoundedRect(check_rect, 5, 5)
+        painter.setPen(QPen(QColor("#ffffff"), 2))
+        painter.setBrush(QColor("#16a36a") if checked else QColor(10, 13, 18, 225))
+        painter.drawRoundedRect(check_rect, 6, 6)
         if checked:
-            painter.setPen(QPen(QColor('#17191d'), 2))
-            painter.drawLine(check_rect.left() + 5, check_rect.center().y(), check_rect.left() + 9, check_rect.bottom() - 6)
-            painter.drawLine(check_rect.left() + 9, check_rect.bottom() - 6, check_rect.right() - 4, check_rect.top() + 5)
+            painter.setPen(QPen(QColor("#ffffff"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            painter.drawLine(check_rect.left() + 7, check_rect.center().y(), check_rect.left() + 12, check_rect.bottom() - 8)
+            painter.drawLine(check_rect.left() + 12, check_rect.bottom() - 8, check_rect.right() - 6, check_rect.top() + 7)
         if hovered or selected:
             close_rect = QRect(card.right() - 22, card.top() + 4, 17, 17)
             painter.setPen(QPen(QColor("#ffffff"), 1))
