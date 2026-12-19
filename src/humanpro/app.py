@@ -633,6 +633,9 @@ class HumanProWindow(QMainWindow):
         self.body_strength.valueChanged.connect(
             lambda value: self.body_strength_percent.setText(f"{value}%")
         )
+        self.body_strength.sliderMoved.connect(
+            lambda value: self.body_strength_percent.setText(f"{value}%")
+        )
         self.lock_background = QCheckBox("Lock Background • защита фона")
         self.lock_background.setChecked(True)
         self.body_undo_button = QPushButton("Отменить шаг")
@@ -669,6 +672,9 @@ class HumanProWindow(QMainWindow):
         self.strength.valueChanged.connect(
             lambda value: self.strength_percent.setText(f"{value}%")
         )
+        self.strength.sliderMoved.connect(
+            lambda value: self.strength_percent.setText(f"{value}%")
+        )
         self.ai_toggle = QPushButton("Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
         self.ai_toggle.setToolTip("Запустить нейросетевую ретушь только по нажатию")
@@ -685,6 +691,9 @@ class HumanProWindow(QMainWindow):
         self.lut_strength.valueChanged.connect(
             lambda value: self.lut_strength_percent.setText(f"{value}%")
         )
+        self.lut_strength.sliderMoved.connect(
+            lambda value: self.lut_strength_percent.setText(f"{value}%")
+        )
         self.preset_combo = QComboBox()
         self.preset_combo.addItem("Без LUT", None)
         self._reload_lut_presets()
@@ -699,6 +708,9 @@ class HumanProWindow(QMainWindow):
         self.temperature_percent.setMinimumWidth(42)
         self.temperature_slider.valueChanged.connect(self._white_balance_changed)
         self.temperature_slider.valueChanged.connect(
+            lambda value: self.temperature_percent.setText(f"{value:+d}%")
+        )
+        self.temperature_slider.sliderMoved.connect(
             lambda value: self.temperature_percent.setText(f"{value:+d}%")
         )
         self.auto_wb_button = QPushButton("Авто баланс белого")
