@@ -742,12 +742,9 @@ class HumanProWindow(QMainWindow):
 
         self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
-        self.before_button = QPushButton("До")
-        self.before_button.clicked.connect(lambda: self._set_compare_view(True))
-        self.before_button.setEnabled(False)
-        self.after_button = QPushButton("После")
-        self.after_button.clicked.connect(lambda: self._set_compare_view(False))
-        self.after_button.setEnabled(False)
+        self.compare_button = QPushButton("До")
+        self.compare_button.clicked.connect(lambda: self._set_compare_view(not self.show_original))
+        self.compare_button.setEnabled(False)
         self.reset_button = QPushButton("Сбросить")
         self.reset_button.clicked.connect(self._reset_checked_or_current)
         self.reset_button.setEnabled(False)
@@ -832,7 +829,7 @@ class HumanProWindow(QMainWindow):
         edit_layout.addSpacing(8)
         compare_row = QHBoxLayout()
         compare_row.setSpacing(5)
-        for compare_control in (self.before_button, self.after_button, self.reset_button):
+        for compare_control in (self.compare_button, self.reset_button):
             compare_control.setFixedHeight(36)
             compare_control.setMinimumWidth(0)
             compare_control.setStyleSheet("padding: 5px 4px; font-size: 11px; font-weight: 700;")
@@ -1050,8 +1047,7 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.setText("Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
         self._set_compare_view(True)
-        self.before_button.setEnabled(False)
-        self.after_button.setEnabled(False)
+        self.compare_button.setEnabled(False)
         self.reset_button.setEnabled(False)
         self.export_button.setEnabled(False)
         self.body_toggle.setChecked(False)
@@ -1317,8 +1313,7 @@ class HumanProWindow(QMainWindow):
         self.show_mask = False
         self._set_compare_view(True)
         self.export_button.setEnabled(True)
-        self.before_button.setEnabled(False)
-        self.after_button.setEnabled(False)
+        self.compare_button.setEnabled(False)
         self.reset_button.setEnabled(False)
         for worker in self.preview_workers:
             worker.cancel()
@@ -1343,8 +1338,7 @@ class HumanProWindow(QMainWindow):
             self.ai_toggle.style().polish(self.ai_toggle)
             self.ai_toggle.setText("AI-ретушь готова" if self.ai_requested else "Запустить AI-ретушь")
             self.body_toggle.setEnabled(self.preview_person_mask is not None)
-            self.before_button.setEnabled(True)
-            self.after_button.setEnabled(True)
+            self.compare_button.setEnabled(True)
             self.reset_button.setEnabled(True)
             self.render()
             self.status.setText(f"Обработка готова • {path.name}")
@@ -1390,8 +1384,7 @@ class HumanProWindow(QMainWindow):
         self.ai_toggle.setEnabled(bool(np.any(mask)))
         self.ai_toggle.setText("Запустить AI-ретушь")
         self.body_toggle.setEnabled(False)
-        self.before_button.setEnabled(True)
-        self.after_button.setEnabled(True)
+        self.compare_button.setEnabled(True)
         self.reset_button.setEnabled(True)
         self.render()
         if np.any(mask):
@@ -1817,11 +1810,12 @@ class HumanProWindow(QMainWindow):
             return
         self.show_mask = False
         self.show_original = show_original
-        self.before_button.setProperty("active", show_original)
-        self.after_button.setProperty("active", not show_original)
-        for control in (self.before_button, self.after_button):
-            control.style().unpolish(control)
-            control.style().polish(control)
+        self.compare_button.setText("До" if show_original else "После")
+        self.compare_button.setStyleSheet(
+            "padding: 5px 4px; font-size: 11px; font-weight: 700; "
+            + ("background-color: #555555; color: #ffffff;" if show_original
+               else "background-color: #f28c28; color: #171717;")
+        )
         image = self.preview_original if show_original else (self.preview_result if self.preview_result is not None else self.preview_original)
         self._show(image)
 
