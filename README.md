@@ -10,7 +10,8 @@ AP is a local-first Windows portrait editor. Images are processed on the user's 
 - Alibaba DAMO ABPN skin retouching: learned smoothing at 512×512 plus learned blemish detection at 768×768; results are composited only through the existing AP skin mask.
 - Person segmentation through LiteRT, used separately by Body Reshape; it is not a prerequisite for face retouch.
 - Body Reshape with a fixed-height frame and left/right width handles.
-- Batch grid with asynchronous thumbnails, file drop from Explorer, internal drag-reordering and sequential export.
+- Input formats: JPEG, TIFF, and Canon/Nikon RAW (`.CR2`, `.CR3`, `.NEF`, `.NRW`); RAW developme, Fujifilm RAF (embedded camera JPEG preview)nt uses LibRaw via rawpy.
+- Batch grid with asynchronous thumbnails (including RAW), file drop from Explorer, internal drag-reordering and sequential export.
 - Portrait and landscape thumbnails keep their natural orientation.
 - Full-resolution export from the original image, not from the display thumbnail.
 
@@ -55,3 +56,21 @@ pytest -q
 ```
 
 See `models/manifest.yaml`, `THIRD_PARTY_NOTICES.md` and `docs/architecture.md`.
+
+## 3D LUT color presets
+
+Color looks are applied through the native 3D `.cube` engine only. The color pipeline does not add grain, vignette, glow, blur, softness or other effects.
+
+- Bundled LUTs are stored under `presets/luts/film_mono`, `presets/luts/wedding` and `presets/luts/individual`.
+- The color picker groups presets as **Film & Mono**, **Wedding** and **Отдельные пресеты**.
+- Use **Добавить LUT** to import a personal 3D `.cube` file. Imported files are validated and saved under the per-user HumanPro data directory.
+- Preview, single-photo export and batch export use the same LUT engine.
+- 3D LUTs are supported; 1D `.cube` LUTs are rejected with a clear error.
+
+
+## Editing interface
+
+- The top toolbar contains photo opening, single-photo export and batch export.
+- Retouch and color controls are grouped in a right-side editing panel.
+- AI face retouch starts only after the user presses **Запустить AI-ретушь**; the retouch amount is adjustable.
+- LUT intensity is independently adjustable. LUT preview and export remain available when face detection finds no face or face retouch is not run.

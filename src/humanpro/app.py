@@ -1,18 +1,22 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
     QFileDialog,
+    QFrame,
+    QGroupBox,
+    QInputDialog,
     QHBoxLayout,
     QLabel,
     QListWidgetItem,
@@ -21,30 +25,36 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSlider,
+    QSplitter,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
 
 from humanpro.abpn import get_abpn_engine
-from humanpro.agx_bridge import apply_preset as apply_agx_preset
 from humanpro.batch_grid import (
     CELL_SIZE,
     THUMBNAIL_ROLE,
     BatchGrid,
     ThumbnailWorker,
     collect_image_paths,
+    thumbnail_tile_size,
 )
 from humanpro.body_warp import apply_body_warp
+from humanpro.image_io import decode_image
 from humanpro.image_ops import blend_masked_preview
+from humanpro.lut_engine import apply_lut as apply_color_lut
+from humanpro.lut_engine import import_lut, list_lut_groups
 from humanpro.model_manager import download_asset
-from humanpro.onnx_runtime import runtime_diagnostics
 from humanpro.portrait_ai import (
     FaceMasker,
     LiteRTPersonSegmenter,
     build_portrait_mask,
 )
+from humanpro.tone_engine import apply_white_balance, estimate_auto_temperature
 
 PREVIEW_MAX_EDGE = 1536  # keep interactive preview memory bounded; exports remain full resolution
 
@@ -57,7 +67,7 @@ def prepare_person_mask(image: np.ndarray, segmenter: LiteRTPersonSegmenter) -> 
     binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
     feather = max(3, (min(image.shape[:2]) // 160) | 1)
     return cv2.GaussianBlur(binary, (feather, feather), 0)
-RASTER_FILTER = "Photos (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"
+RASTER_FILTER = "Photos (*.jpg *.jpeg *.tif *.tiff *.cr2 *.cr3 *.nef *.nrw *.raf)"
 
 
 
@@ -82,7 +92,7 @@ class ZoomableImageLabel(QLabel):
     def __init__(self) -> None:
         super().__init__("")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setMinimumSize(640, 480)
+        self.setMinimumSize(240, 180)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self.setScaledContents(False)
@@ -294,12 +304,22 @@ class BatchWorker(QThread):
     photo_progress = Signal(str, int, str)
     finished_ok = Signal(int, int, str)
 
-    def __init__(self, files: list[Path], output_dir: Path, strengths: dict[str, int], preset_id: str | None = None) -> None:
+    def __init__(
+        self, files: list[Path], output_dir: Path, strengths: dict[str, int],
+        ai_enabled_paths: set[str], preset_id: str | None = None,
+        lut_strength: int = 100,
+        photo_lut_settings: dict[str, tuple[str | None, int]] | None = None,
+        photo_tone_settings: dict[str, int] | None = None,
+    ) -> None:
         super().__init__()
         self.files = files
         self.output_dir = output_dir
         self.strengths = strengths
+        self.ai_enabled_paths = ai_enabled_paths
         self.preset_id = preset_id
+        self.lut_strength = lut_strength
+        self.photo_lut_settings = photo_lut_settings or {}
+        self.photo_tone_settings = photo_tone_settings or {}
         self._cancel_requested = False
 
     def cancel(self) -> None:
@@ -308,15 +328,7 @@ class BatchWorker(QThread):
     def run(self) -> None:
         succeeded = failed = 0
         masker = None
-        try:
-            masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
-            engine = get_abpn_engine()
-        except (RuntimeError, OSError, ValueError, cv2.error):
-            if masker is not None:
-                masker.close()
-            failed += len(self.files)
-            self.finished_ok.emit(0, failed, "failed: AI runtime unavailable")
-            return
+        engine = None
         self.output_dir.mkdir(parents=True, exist_ok=True)
         total = len(self.files)
         try:
@@ -326,31 +338,48 @@ class BatchWorker(QThread):
                 self.progress.emit(index - 1, total, source_path.name)
                 self.photo_progress.emit(str(source_path), 0, "Подготовка")
                 try:
-                    encoded = np.fromfile(str(source_path), dtype=np.uint8)
-                    image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+                    image = decode_image(source_path)
                     if image is None:
                         raise ValueError("Unsupported or unreadable image")
-                    self.photo_progress.emit(str(source_path), 8, "Поиск лиц")
-                    mask, boxes = masker.mask_and_boxes(image)
-                    self.photo_progress.emit(str(source_path), 28, "Анализ кожи")
-                    if not boxes:
-                        raise RuntimeError("Лица не обнаружены")
-                    self.photo_progress.emit(str(source_path), 35, f"Найдено лиц: {len(boxes)}")
-                    strength = self.strengths.get(str(source_path.resolve()), 80)
-                    result = engine.retouch(
-                        image, mask, boxes, strength=strength / 100.0,
-                        progress=lambda done, count, source_path=source_path: self.photo_progress.emit(
-                            str(source_path), 35 + round(55 * done / count),
-                            f"Ретушь лица {done}/{count}",
-                        ),
+                    result = image
+                    if str(source_path.resolve()) in self.ai_enabled_paths:
+                        self.photo_progress.emit(str(source_path), 8, "Поиск лиц")
+                        try:
+                            if masker is None:
+                                masker = FaceMasker(
+                                    download_asset("face_landmarker"),
+                                    download_asset("face_parsing"),
+                                )
+                            mask, boxes = masker.mask_and_boxes(image)
+                            if boxes:
+                                if engine is None:
+                                    engine = get_abpn_engine()
+                                self.photo_progress.emit(str(source_path), 28, "AI-ретушь")
+                                result = engine.retouch(
+                                    image, mask, boxes,
+                                    strength=self.strengths.get(str(source_path.resolve()), 80) / 100.0,
+                                    progress=lambda done, count, source_path=source_path: self.photo_progress.emit(
+                                        str(source_path), 30 + round(60 * done / count),
+                                        f"AI-ретушь {done}/{count}",
+                                    ),
+                                )
+                            else:
+                                self.photo_progress.emit(str(source_path), 20, "Лицо не найдено • LUT продолжает работу")
+                        except (RuntimeError, OSError, ValueError, cv2.error) as exc:
+                            self.photo_progress.emit(str(source_path), 20, f"AI пропущен • {exc}")
+                    lut_id, lut_amount = self.photo_lut_settings.get(
+                        str(source_path.resolve()), (self.preset_id, self.lut_strength)
                     )
-                    if self.preset_id:
-                        self.photo_progress.emit(str(source_path), 94, "Цветокоррекция AgX")
-                        result = apply_agx_preset(result, self.preset_id)
+                    if lut_id:
+                        self.photo_progress.emit(str(source_path), 92, "Применение LUT")
+                        result = apply_color_lut(result, lut_id, lut_amount)
+                    temperature = self.photo_tone_settings.get(
+                        str(source_path.resolve()), 0
+                    )
+                    result = apply_white_balance(result, temperature)
                     destination = self.output_dir / f"{source_path.stem}_AP.jpg"
-                    extension = destination.suffix.lower() or ".jpg"
                     success, encoded_output = cv2.imencode(
-                        extension, result, [cv2.IMWRITE_JPEG_QUALITY, 95]
+                        ".jpg", result, [cv2.IMWRITE_JPEG_QUALITY, 95]
                     )
                     if not success:
                         raise OSError("Could not encode output image")
@@ -413,13 +442,11 @@ class ExportWorker(QThread):
     failed = Signal(str)
 
     def __init__(
-        self,
-        image: np.ndarray,
-        destination: Path,
-        strength: int,
-        body_operations: list[dict[str, object]],
-        lock_background: bool,
-        preset_id: str | None = None,
+        self, image: np.ndarray, destination: Path, strength: int,
+        body_operations: list[dict[str, object]], lock_background: bool,
+        preset_id: str | None = None, retouch_enabled: bool = False,
+        lut_strength: int = 100,
+        tone_settings: int = 0,
     ) -> None:
         super().__init__()
         self.image = image
@@ -428,23 +455,34 @@ class ExportWorker(QThread):
         self.body_operations = body_operations
         self.lock_background = lock_background
         self.preset_id = preset_id
+        self.retouch_enabled = retouch_enabled
+        self.lut_strength = lut_strength
+        self.tone_settings = tone_settings
 
     def run(self) -> None:
         masker = None
         segmenter = None
         try:
-            self.progress.emit(5, "Поиск лиц")
-            masker = FaceMasker(download_asset("face_landmarker"), download_asset("face_parsing"))
-            face_mask, boxes = masker.mask_and_boxes(self.image)
-            if not boxes:
-                raise RuntimeError("Лица не обнаружены")
-            self.progress.emit(30, "Анализ кожи")
-            result = get_abpn_engine().retouch(
-                self.image, face_mask, boxes, strength=self.strength / 100.0,
-                progress=lambda done, count: self.progress.emit(
-                    40 + round(45 * done / count), f"Ретушь лица {done}/{count}"
-                ),
-            )
+            result = self.image.copy()
+            if self.retouch_enabled:
+                self.progress.emit(5, "Поиск лиц")
+                try:
+                    masker = FaceMasker(
+                        download_asset("face_landmarker"), download_asset("face_parsing")
+                    )
+                    face_mask, boxes = masker.mask_and_boxes(self.image)
+                    if boxes:
+                        self.progress.emit(30, "AI-ретушь")
+                        result = get_abpn_engine().retouch(
+                            self.image, face_mask, boxes, strength=self.strength / 100.0,
+                            progress=lambda done, count: self.progress.emit(
+                                30 + round(55 * done / count), f"Ретушь лица {done}/{count}"
+                            ),
+                        )
+                    else:
+                        self.progress.emit(30, "Лицо не найдено • ретушь пропущена")
+                except (OSError, ValueError, RuntimeError, cv2.error) as exc:
+                    self.progress.emit(30, f"AI пропущен • {exc}")
             if self.body_operations:
                 segmenter = LiteRTPersonSegmenter(download_asset("selfie_segmentation"))
                 person_mask = prepare_person_mask(self.image, segmenter)
@@ -453,8 +491,9 @@ class ExportWorker(QThread):
                     lock_background=self.lock_background,
                 )
             if self.preset_id:
-                self.progress.emit(90, "Применение цветового пресета AgX")
-                result = apply_agx_preset(result, self.preset_id)
+                self.progress.emit(90, "Применение LUT")
+                result = apply_color_lut(result, self.preset_id, self.lut_strength)
+            result = apply_white_balance(result, self.tone_settings)
             self.progress.emit(95, "Сохранение файла")
             extension = self.destination.suffix.lower() or ".jpg"
             params = [cv2.IMWRITE_JPEG_QUALITY, 95] if extension in (".jpg", ".jpeg") else []
@@ -505,7 +544,7 @@ class HumanProWindow(QMainWindow):
         self.tray_icon: QSystemTrayIcon | None = None
         self._setup_tray_icon()
         self.resize(1240, 800)
-        self.setMinimumSize(900, 720)
+        self.setMinimumSize(760, 560)
         self.setAcceptDrops(True)
         self.original: np.ndarray | None = None
         self.preview_original: np.ndarray | None = None
@@ -515,6 +554,8 @@ class HumanProWindow(QMainWindow):
         self.preview_person_mask: np.ndarray | None = None
         self.preview_smooth: np.ndarray | None = None
         self.preview_ai: np.ndarray | None = None
+        self.ai_requested = False
+        self.ai_enabled_paths: set[str] = set()
         self.ai_worker: ABPNPreviewWorker | None = None
         self.pending_ai_generation: int | None = None
         self.preview_cache: dict[str, tuple[np.ndarray, np.ndarray | None, np.ndarray | None, list]] = {}
@@ -534,53 +575,55 @@ class HumanProWindow(QMainWindow):
         self.thumbnail_workers: list[ThumbnailWorker] = []
 
         self.setStyleSheet("""
-            QMainWindow, QWidget { background: #252525; color: #e6e6e6; }
-            QLabel { color: #d7d7d7; }
-            QPushButton {
-                background: #383838; color: #eeeeee; border: 1px solid #4a4a4a;
-                border-radius: 10px; padding: 9px 16px; min-height: 20px;
-                font-size: 13px; font-weight: 600;
-            }
-            QPushButton:hover {
-                background: #484848; border-color: #666666;
-            }
-            QPushButton:pressed {
-                background: #c96b25; border-color: #ed984e; padding-top: 10px;
-                padding-bottom: 8px;
-            }
-            QPushButton:checked {
-                background: #e8792e; color: #ffffff; border: 1px solid #f39a58;
-            }
-            QPushButton:checked:hover { background: #f0873e; }
-            QPushButton:disabled {
-                color: #777777; background: #303030; border-color: #393939;
-            }
-            QListWidget {
-                background: #1d1d1d; color: #d9d9d9; border: 1px solid #414141;
-                border-radius: 8px; padding: 5px;
-            }
-            QSlider::groove:horizontal { height: 4px; background: #555555; border-radius: 2px; }
-            QSlider::handle:horizontal {
-                background: #e8792e; width: 14px; margin: -5px 0; border-radius: 7px;
-            }
+            QMainWindow, QWidget { background:#17191D; color:#F1F2F4; }
+            QLabel { background:transparent; color:#B8C0CA; font-size:11px; font-weight:600; }
+            QPushButton { background:#2C3036; color:#F1F2F4; border:1px solid #383D45; border-radius:8px; padding:8px 13px; min-height:18px; font-size:12px; font-weight:600; }
+            QPushButton:hover { background:#383D45; border-color:#59616C; }
+            QPushButton:pressed { background:#C96D28; }
+            QPushButton:checked, QPushButton[applied="true"] { background:#F28A35; color:#17191D; border:1px solid #F28A35; }
+            QPushButton:disabled { color:#69717B; background:#22252A; border-color:#30343B; }
+            QGroupBox { background:#22252A; border:1px solid #383D45; border-radius:10px; margin-top:13px; padding:14px 10px 10px; color:#F28A35; font-size:14px; font-weight:700; }
+            QGroupBox::title { subcontrol-origin:margin; left:12px; padding:0 6px; }
+            QComboBox { background:#2C3036; color:#F1F2F4; border:1px solid #383D45; border-radius:7px; padding:7px; }
+            QListWidget { background:#22252A; color:#F1F2F4; border:1px solid #383D45; border-radius:9px; padding:4px; }
+            QSlider { background:transparent; min-height:22px; padding:0 1px; }
+            QSlider::groove:horizontal { height:5px; background:#353A42; border:1px solid #414751; border-radius:3px; }
+            QSlider::sub-page:horizontal { background:#D87932; border-radius:3px; }
+            QSlider::add-page:horizontal { background:#353A42; border-radius:3px; }
+            QSlider::handle:horizontal { background:#F28A35; border:2px solid #24282E; width:14px; height:14px; margin:-6px 0; border-radius:8px; }
+            QProgressBar { background:#2C3036; border:1px solid #383D45; border-radius:5px; text-align:center; color:#F1F2F4; }
+            QProgressBar::chunk { background:#00D8D0; border-radius:4px; }
         """)
 
         self.preview = ZoomableImageLabel()
         self.preview.body_frame_changed.connect(self._set_body_frame)
         self.status = QLabel("Готово • колесо: масштаб • перетаскивание: перемещение")
-        self.queue_count = QLabel("0 ФОТО")
-        self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;letter-spacing:1px;padding:3px 4px;")
+        self.status.setStyleSheet("color:#b8c0ca;font-size:11px;padding:3px 4px;")
+        self.status.setMinimumWidth(0)
+        self.queue_count = QLabel("Фотографий: 0")
+        self.queue_count.setStyleSheet("color:#b8a18a;font-size:11px;font-weight:600;padding:3px 6px;")
+        self.select_all_button = QPushButton("Выделить все")
+        self.select_all_button.setFixedHeight(24)
+        self.select_all_button.setStyleSheet(
+            "QPushButton { background:#30353d; color:#dce1e7; border:1px solid #48515c; "
+            "border-radius:6px; padding:2px 8px; font-size:10px; font-weight:600; }"
+            "QPushButton:hover { background:#3a414a; border-color:#687583; }"
+        )
+        self.select_all_button.clicked.connect(self._select_all_photos)
         self.preview_frame = QWidget()
         preview_layout = QVBoxLayout(self.preview_frame)
         preview_layout.setContentsMargins(0, 0, 0, 0)
         preview_layout.setSpacing(0)
         preview_layout.addWidget(self.preview)
         self.queue = BatchGrid()
-        self.queue.setMinimumHeight(166)
-        self.queue.setMaximumHeight(166)
+        # Keep the filmstrip as a compact bottom strip, leaving the main
+        # preview with most of the window height.
+        self.queue.setMinimumHeight(108)
+        self.queue.setMaximumHeight(108)
         self.queue.files_dropped.connect(self._add_batch_paths)
         self.queue.remove_requested.connect(self._remove_batch_photo)
         self.queue.model().rowsMoved.connect(self._sync_batch_order)
+        self.queue.itemChanged.connect(self._selection_changed)
         self.body_toggle = QCheckBox("Режим Reshape тела")
         self.body_toggle.setEnabled(False)
         self.body_toggle.toggled.connect(self._set_body_mode)
@@ -605,27 +648,51 @@ class HumanProWindow(QMainWindow):
         self.preview_timer.setSingleShot(True)
         self.preview_timer.setInterval(25)
         self.preview_timer.timeout.connect(self.render)
+        self.settings = QSettings("AP", "Auto-Portraits")
+        self.global_presets = self.settings.value("global_presets", {})
+        if not isinstance(self.global_presets, dict):
+            self.global_presets = {}
+        saved_output_dir = self.settings.value("export_directory", "")
+        if saved_output_dir:
+            self.output_dir = Path(str(saved_output_dir))
         self.photo_strengths: dict[str, int] = {}
+        self.white_balance_temperature = 0
         self.strength = QSlider(Qt.Orientation.Horizontal)
         self.strength.setRange(0, 100)
         self.strength.setValue(80)
+        self.strength.setTracking(False)
         self.strength.valueChanged.connect(self._strength_changed)
-        self.ai_toggle = QPushButton("AI +")
-        self.ai_toggle.setCheckable(True)
-        self.ai_toggle.setChecked(True)
+        self.ai_toggle = QPushButton("Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
-        self.ai_toggle.setToolTip("Нейросетевая ретушь кожи")
-        self.ai_toggle.toggled.connect(self._toggle_ai)
+        self.ai_toggle.setToolTip("Запустить нейросетевую ретушь только по нажатию")
+        self.ai_toggle.setProperty("applied", False)
+        self.ai_toggle.clicked.connect(lambda: self._toggle_ai(True))
+        self.lut_strength = QSlider(Qt.Orientation.Horizontal)
+        self.lut_strength.setRange(0, 100)
+        self.lut_strength.setValue(100)
+        self.lut_strength.setTracking(False)
+        self.lut_strength.setEnabled(False)
+        self.lut_strength.valueChanged.connect(self._lut_strength_changed)
         self.preset_combo = QComboBox()
-        self.preset_combo.addItem("Без пресета", None)
-        self.preset_combo.addItem("Fuji Classic", "fuji_classic")
-        self.preset_combo.addItem("Kodak Portrait", "kodak_portra")
-        self.preset_combo.addItem("Monochrome", "monochrome")
-        self.preset_combo.addItem("Cinematic", "cinematic")
-        self.preset_combo.addItem("Wedding", "wedding")
-        self.preset_combo.setToolTip("Цветовой движок AgX • пресеты HumanPro")
+        self.preset_combo.addItem("Без LUT", None)
+        self._reload_lut_presets()
+        self.preset_combo.setToolTip("Цветовые профили .cube • только преобразование цвета")
+        self.add_lut_button = QPushButton("Добавить LUT")
+        self.temperature_slider = QSlider(Qt.Orientation.Horizontal)
+        self.temperature_slider.setRange(-100, 100)
+        self.temperature_slider.setTracking(False)
+        self.temperature_slider.setSingleStep(1)
+        self.temperature_slider.setPageStep(5)
+        self.temperature_slider.valueChanged.connect(self._white_balance_changed)
+        self.auto_wb_button = QPushButton("Авто баланс белого")
+        self.auto_wb_button.clicked.connect(self._auto_white_balance)
+        self.save_look_button = QPushButton("Сохранить общий пресет…")
+        self.save_look_button.clicked.connect(self._save_global_preset)
+        self.apply_look_button = QPushButton("Применить к отмеченным")
+        self.apply_look_button.clicked.connect(self._apply_global_preset_to_checked)
+        self.add_lut_button.clicked.connect(self.import_lut_dialog)
         self.preset_combo.setEnabled(False)
-        self.preset_combo.currentIndexChanged.connect(self.render)
+        self.preset_combo.currentIndexChanged.connect(self._preset_changed)
 
         self.open_button = QPushButton("Открыть фото")
         self.open_button.clicked.connect(self.open_image)
@@ -634,16 +701,32 @@ class HumanProWindow(QMainWindow):
         self.compare_button.setCheckable(True)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
-        self.export_button = QPushButton("Экспорт одного фото")
+        self.export_button = QPushButton("Экспорт")
         self.export_button.clicked.connect(self.save_image)
         self.export_button.setEnabled(False)
-        self.run_button = QPushButton("Экспорт всех фото")
+        self.run_button = QPushButton("Экспорт отмеченных (0)")
         self.run_button.clicked.connect(self.run_batch)
         self.run_button.setEnabled(False)
 
         top = QHBoxLayout()
-        top.setContentsMargins(2, 4, 2, 8)
-        top.setSpacing(10)
+        top.setContentsMargins(10, 4, 10, 4)
+        top.setSpacing(8)
+        self.open_button.setStyleSheet("padding: 7px 14px; min-height: 20px;")
+        self.export_button.setObjectName("primaryExportButton")
+        self.run_button.setObjectName("secondaryExportButton")
+        self.export_button.setFixedSize(110, 36)
+        self.run_button.setFixedSize(190, 36)
+        self.export_button.setToolTip("Экспорт текущей фотографии")
+        self.run_button.setToolTip("Экспорт только фотографий с установленными галочками")
+        export_style = (
+            "QPushButton { background:#30353D; color:#E8EBEF; border:1px solid #48515C; "
+            "border-radius:9px; padding:7px 12px; font-size:12px; font-weight:600; }"
+            "QPushButton:hover { background:#3A414A; border-color:#687583; }"
+            "QPushButton:pressed { background:#252A30; border-color:#59616C; }"
+            "QPushButton:disabled { background:#22252A; color:#69717B; border-color:#30343B; }"
+        )
+        self.export_button.setStyleSheet(export_style)
+        self.run_button.setStyleSheet(export_style)
         # Keep the original wordmark styling; only make it clickable.
         self.brand_label = ClickableLabel(
             '<span style="color:#f0f0f0;font-size:23px;font-weight:800;">Auto-</span>'
@@ -657,44 +740,100 @@ class HumanProWindow(QMainWindow):
         top.addWidget(self.brand_label)
         top.addWidget(self.open_button)
         top.addStretch(1)
-        top.addWidget(self.ai_toggle)
-        top.addWidget(QLabel("Цвет"))
-        top.addWidget(self.preset_combo)
-        top.addWidget(QLabel("Степень ретуши"))
-        top.addWidget(self.strength, 1)
-        top.addWidget(self.compare_button)
         top.addWidget(self.export_button)
+        top.addWidget(self.run_button)
 
-        # Keep the editing canvas full-width. Advanced Body Reshape controls
-        # remain disabled/hidden until that feature is ready for release.
+        retouch_group = QGroupBox("Ретушь")
+        retouch_layout = QVBoxLayout(retouch_group)
+        retouch_layout.addWidget(self.ai_toggle)
+        retouch_layout.addWidget(QLabel("Степень ретуши"))
+        retouch_layout.addWidget(self.strength)
+        color_group = QGroupBox("Цвет")
+        color_layout = QVBoxLayout(color_group)
+        color_layout.addWidget(QLabel("Цветовой LUT"))
+        color_layout.addWidget(self.preset_combo)
+        color_layout.addWidget(QLabel("Сила LUT"))
+        color_layout.addWidget(self.lut_strength)
+        color_layout.addWidget(self.add_lut_button)
+        color_layout.addWidget(QLabel("Баланс белого • температура"))
+        color_layout.addWidget(self.temperature_slider)
+        color_layout.addWidget(self.auto_wb_button)
+        color_layout.addWidget(self.save_look_button)
+        color_layout.addWidget(self.apply_look_button)
+        retouch_group.setStyleSheet('QGroupBox { font-size: 17px; font-weight: 800; color: #c65a1e; border: 1px solid #49433f; border-radius: 12px; margin-top: 13px; padding: 14px 10px 10px 10px; } QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 7px; }')
+        color_group.setStyleSheet('QGroupBox { font-size: 17px; font-weight: 800; color: #c65a1e; border: 1px solid #49433f; border-radius: 12px; margin-top: 13px; padding: 14px 10px 10px 10px; } QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 7px; }')
+        self.edit_panel = QWidget()
+        self.edit_panel.setMinimumWidth(190)
+        self.edit_panel.setMaximumWidth(360)
+        self.edit_panel.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        edit_layout = QVBoxLayout(self.edit_panel)
+        edit_layout.setContentsMargins(8, 0, 0, 0)
+        edit_layout.setSpacing(0)
+        edit_layout.addWidget(retouch_group)
+        edit_layout.addSpacing(8)
+        self.compare_button.setFixedHeight(36)
+        self.compare_button.setStyleSheet("padding: 7px 10px; font-weight: 700;")
+        edit_layout.addWidget(self.compare_button)
+        edit_layout.addSpacing(8)
+        edit_layout.addWidget(color_group)
+        edit_layout.addStretch(1)
+
         for control in (
             self.body_toggle, self.body_strength, self.lock_background,
             self.body_undo_button, self.body_clear_button,
         ):
             control.hide()
 
-        top.addWidget(self.run_button)
+        # The splitter gives the preview and editing controls independent,
+        # user-adjustable space instead of letting a fixed sidebar cover it.
+        self.edit_scroll = QScrollArea()
+        self.edit_scroll.setWidgetResizable(True)
+        self.edit_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.edit_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.edit_scroll.setMinimumWidth(190)
+        self.edit_scroll.setMaximumWidth(360)
+        self.edit_scroll.setWidget(self.edit_panel)
 
-        center = QHBoxLayout()
-        center.addWidget(self.preview_frame, 1)
+        self.workspace_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.workspace_splitter.setChildrenCollapsible(False)
+        self.workspace_splitter.setHandleWidth(6)
+        self.preview_frame.setMinimumWidth(240)
+        self.preview_frame.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.workspace_splitter.addWidget(self.preview_frame)
+        self.workspace_splitter.addWidget(self.edit_scroll)
+        self.workspace_splitter.setStretchFactor(0, 1)
+        self.workspace_splitter.setStretchFactor(1, 0)
+        self.workspace_splitter.setSizes([900, 280])
 
         layout = QVBoxLayout()
+        # Keep a deliberate inset around the whole workspace; controls and
+        # thumbnails should breathe instead of touching the window frame.
+        layout.setContentsMargins(12, 8, 12, 5)
+        layout.setSpacing(8)
         layout.addLayout(top)
-        layout.addLayout(center, 1)
-        queue_header = QHBoxLayout()
-        queue_header.addWidget(self.queue_count)
-        queue_header.addStretch(1)
-        layout.addLayout(queue_header)
+        layout.addWidget(self.workspace_splitter, 1)
         layout.addWidget(self.queue)
+        status_line = QHBoxLayout()
+        status_line.setContentsMargins(2, 0, 2, 0)
+        status_line.setSpacing(8)
+        status_line.addWidget(self.status, 1)
+        status_line.addWidget(self.queue_count)
+        status_line.addWidget(self.select_all_button)
+        layout.addLayout(status_line)
         self.export_progress = QProgressBar()
         self.export_progress.setRange(0, 100)
         self.export_progress.setValue(0)
         self.export_progress.setTextVisible(True)
         self.export_progress.setFormat("Готово")
         self.export_progress.setMaximumHeight(18)
+        self.export_progress.hide()
         layout.addWidget(self.export_progress)
-        layout.addWidget(self.status)
-        root = QWidget()
+        root = QFrame()
+        root.setObjectName("workspaceRoot")
+        root.setStyleSheet(
+            "QFrame#workspaceRoot { background:#17191D; border:1px solid #343A42; "
+            "border-radius:8px; }"
+        )
         root.setLayout(layout)
         self.setCentralWidget(root)
 
@@ -728,14 +867,14 @@ class HumanProWindow(QMainWindow):
         self.body_undo_button.setEnabled(enabled and bool(self.body_operations))
         self.body_clear_button.setEnabled(enabled and bool(self.body_operations))
         if enabled and self.preview_person_mask is None:
-            self.status.setText("Для Body Reshape требуется дождаться сегментации человека.")
+            self.status.setText("Дождитесь завершения анализа фотографии.")
         elif enabled:
-            self.status.setText("Body Reshape: потяните левую или правую ручку рамки — меняется только ширина")
+            self.status.setText("Измените рамку на фотографии.")
         self.render()
 
     def _set_body_frame(self, left: float, right: float) -> None:
         if self.preview_person_mask is None:
-            self.status.setText("Маска человека ещё не готова.")
+            self.status.setText("Анализ фотографии ещё не завершён.")
             return
         self.body_operations = [{
             "type": "width",
@@ -745,7 +884,7 @@ class HumanProWindow(QMainWindow):
         self.body_undo_button.setEnabled(True)
         self.body_clear_button.setEnabled(True)
         self.render()
-        self.status.setText("Body Reshape • ширина рамки изменена")
+        self.status.setText("Изменения применены")
 
     def _undo_body(self) -> None:
         if self.body_operations:
@@ -785,13 +924,13 @@ class HumanProWindow(QMainWindow):
 
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, str(path))
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
             item.setSizeHint(CELL_SIZE)
             self.queue.addItem(item)
 
 
-        self.queue_count.setText(f"{len(self.batch_files)} ФОТО")
-        self._highlight_queue_selection()
-        self._update_run_state()
+        self._selection_changed()
         if added:
             self.queue.setCurrentRow(first_new_row)
             worker = ThumbnailWorker(added)
@@ -818,7 +957,7 @@ class HumanProWindow(QMainWindow):
             self.queue.setCurrentRow(-1)
             self._clear_active_photo()
         self._sync_batch_order()
-        self.status.setText(f"{len(self.batch_files)} ФОТО")
+        self._selection_changed()
 
     def _clear_active_photo(self) -> None:
         self.preview_generation += 1
@@ -828,6 +967,7 @@ class HumanProWindow(QMainWindow):
         self.preview_original = None
         self.preview_result = None
         self.preset_combo.setEnabled(False)
+        self.lut_strength.setEnabled(False)
         self.preview_mask = None
         self.preview_boxes = []
         self.preview_person_mask = None
@@ -841,10 +981,9 @@ class HumanProWindow(QMainWindow):
         self.preview.offset = QPointF(0.0, 0.0)
         self.preview.processed_border = False
         self.preview.set_image(QPixmap())
-        self.ai_toggle.blockSignals(True)
-        self.ai_toggle.setChecked(True)
+        self.ai_requested = False
+        self.ai_toggle.setText("Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
-        self.ai_toggle.blockSignals(False)
         self.compare_button.setChecked(True)
         self.compare_button.setEnabled(False)
         self.export_button.setEnabled(False)
@@ -852,7 +991,7 @@ class HumanProWindow(QMainWindow):
         self.body_toggle.setEnabled(False)
         self.body_undo_button.setEnabled(False)
         self.body_clear_button.setEnabled(False)
-        self.status.setText("Готово • добавьте фотографию")
+        self.status.setText("Добавьте фотографию")
 
     def _thumbnail_ready(self, filename: str, image: QImage, width: int, height: int) -> None:
         for index in range(self.queue.count()):
@@ -860,6 +999,8 @@ class HumanProWindow(QMainWindow):
             if item.data(Qt.ItemDataRole.UserRole) != filename:
                 continue
             item.setData(THUMBNAIL_ROLE, QPixmap.fromImage(image))
+            tile_size = thumbnail_tile_size(width, height)
+            item.setSizeHint(QSize(tile_size.width() + 12, CELL_SIZE.height()))
             self.queue.viewport().update(self.queue.visualItemRect(item))
             break
 
@@ -867,6 +1008,99 @@ class HumanProWindow(QMainWindow):
         self.thumbnail_workers = [
             worker for worker in self.thumbnail_workers if worker.isRunning()
         ]
+
+    def _checked_photo_count(self) -> int:
+        return sum(
+            self.queue.item(row).checkState() == Qt.CheckState.Checked
+            for row in range(self.queue.count())
+        )
+
+    def _checked_photo_paths(self) -> list[Path]:
+        return [
+            Path(str(self.queue.item(row).data(Qt.ItemDataRole.UserRole)))
+            for row in range(self.queue.count())
+            if self.queue.item(row).checkState() == Qt.CheckState.Checked
+        ]
+
+    def _selection_changed(self, *_: object) -> None:
+        self.queue_count.setText(f"Фотографий: {len(self.batch_files)}")
+        checked = self._checked_photo_count()
+        self.apply_look_button.setEnabled(checked > 0 and bool(self.global_presets))
+        self._update_run_state()
+        self._highlight_queue_selection()
+
+    def _white_balance_changed(self, *_: object) -> None:
+        self._save_current_photo_settings()
+        self._schedule_render()
+
+    def _select_all_photos(self) -> None:
+        for row in range(self.queue.count()):
+            self.queue.item(row).setCheckState(Qt.CheckState.Checked)
+        self._selection_changed()
+
+    def _auto_white_balance(self) -> None:
+        if self.preview_original is None:
+            return
+        value = estimate_auto_temperature(self.preview_original)
+        self.temperature_slider.setValue(value)
+        self.status.setText("Баланс белого обновлён")
+
+    def _save_global_preset(self) -> None:
+        name, accepted = QInputDialog.getText(self, "Сохранить пресет", "Название пресета:")
+        name = name.strip()
+        if not accepted or not name:
+            return
+        self._save_current_photo_settings()
+        self.global_presets[name] = {
+            "temperature": self.temperature_slider.value(),
+            "lut_id": self.preset_combo.currentData(),
+            "lut_strength": self.lut_strength.value(),
+        }
+        self.settings.setValue("global_presets", self.global_presets)
+        self.settings.sync()
+        self._selection_changed()
+
+    def _apply_global_preset_to_checked(self) -> None:
+        if not self.global_presets:
+            return
+        names = sorted(self.global_presets)
+        name, accepted = QInputDialog.getItem(
+            self, "Применить пресет", "Выберите пресет:", names, 0, False
+        )
+        if not accepted or name not in self.global_presets:
+            return
+        preset = self.global_presets[name]
+        for row in range(self.queue.count()):
+            item = self.queue.item(row)
+            if item.checkState() != Qt.CheckState.Checked:
+                continue
+            path = Path(str(item.data(Qt.ItemDataRole.UserRole)))
+            saved = self._get_photo_settings(path)
+            saved.update({
+                "temperature": int(preset.get("temperature", 0)),
+                "lut_id": preset.get("lut_id"),
+                "lut_strength": int(preset.get("lut_strength", 100)),
+            })
+            self.settings.setValue(self._photo_settings_key(path), saved)
+        self.settings.sync()
+        if self.image_path is not None:
+            current_key = str(self.image_path.resolve())
+            if any(
+                str(Path(str(self.queue.item(row).data(Qt.ItemDataRole.UserRole))).resolve()) == current_key
+                and self.queue.item(row).checkState() == Qt.CheckState.Checked
+                for row in range(self.queue.count())
+            ):
+                self.temperature_slider.blockSignals(True)
+                self.temperature_slider.setValue(int(preset.get("temperature", 0)))
+                self.temperature_slider.blockSignals(False)
+                self.preset_combo.blockSignals(True)
+                lut_index = self.preset_combo.findData(preset.get("lut_id"))
+                self.preset_combo.setCurrentIndex(max(0, lut_index))
+                self.preset_combo.blockSignals(False)
+                self.lut_strength.blockSignals(True)
+                self.lut_strength.setValue(int(preset.get("lut_strength", 100)))
+                self.lut_strength.blockSignals(False)
+                self.render()
 
     def _highlight_queue_selection(self, *_: object) -> None:
         self.queue.viewport().update()
@@ -876,9 +1110,8 @@ class HumanProWindow(QMainWindow):
             Path(self.queue.item(index).data(Qt.ItemDataRole.UserRole))
             for index in range(self.queue.count())
         ]
-        self.queue_count.setText(f"{len(self.batch_files)} ФОТО")
-        self._highlight_queue_selection()
-        self._update_run_state()
+        self.queue_count.setText(f"Фотографий: {len(self.batch_files)}")
+        self._selection_changed()
 
     def dragEnterEvent(self, event: object) -> None:
         if event.mimeData().hasUrls():
@@ -902,11 +1135,11 @@ class HumanProWindow(QMainWindow):
         if 0 <= row < len(self.batch_files):
             path = self.batch_files[row]
             try:
-                image = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
-            except (OSError, cv2.error):
+                image = decode_image(path)
+            except (OSError, RuntimeError, ValueError, cv2.error):
                 image = None
             if image is None:
-                self.status.setText(f"Не удалось открыть: {path.name}")
+                self.status.setText("Не удалось открыть фотографию")
                 return
             self._load_image_array(path, image)
 
@@ -927,9 +1160,21 @@ class HumanProWindow(QMainWindow):
             list(self.preview_boxes),
         )
         while len(self.preview_cache) > self.preview_cache_limit:
-            self.preview_cache.pop(next(iter(self.preview_cache)))
+            # Keep completed AI retouches for every photo during this session.
+            # Only evict lightweight analysis states that have no AI result.
+            stale_key = next(
+                (
+                    cache_key for cache_key, cached_state in self.preview_cache.items()
+                    if cached_state[1] is None
+                ),
+                None,
+            )
+            if stale_key is None:
+                break
+            self.preview_cache.pop(stale_key)
 
     def _load_image_array(self, path: Path, image: np.ndarray) -> None:
+        self._save_current_photo_settings()
         self.preview.zoom = 1.0
         self.preview.offset = QPointF(0.0, 0.0)
         self.preview.processed_border = False
@@ -956,13 +1201,32 @@ class HumanProWindow(QMainWindow):
         self.preview_smooth = None
         self.preview_ai = None
         self.preview.processed_border = False
+        self.preset_combo.setEnabled(True)
+        self.lut_strength.setEnabled(True)
+        self.render()
         self.current_preview_cache_key = self._preview_cache_key(path)
         self.queue.set_photo_progress(str(path), -1)
+        photo_settings = self._get_photo_settings(path)
         self.strength.blockSignals(True)
-        self.strength.setValue(self.photo_strengths.get(str(path.resolve()), 80))
+        self.strength.setValue(int(photo_settings.get("retouch_strength", 80)))
         self.strength.blockSignals(False)
-        self.ai_toggle.setChecked(True)
+        self.preset_combo.blockSignals(True)
+        lut_index = self.preset_combo.findData(photo_settings.get("lut_id"))
+        self.preset_combo.setCurrentIndex(max(0, lut_index))
+        self.preset_combo.blockSignals(False)
+        self.lut_strength.blockSignals(True)
+        self.lut_strength.setValue(int(photo_settings.get("lut_strength", 100)))
+        self.lut_strength.blockSignals(False)
+        self.temperature_slider.blockSignals(True)
+        self.temperature_slider.setValue(int(photo_settings.get("temperature", 0)))
+        self.temperature_slider.blockSignals(False)
+        self.ai_requested = False
+        self.ai_toggle.setProperty("applied", False)
+        self.ai_toggle.style().unpolish(self.ai_toggle)
+        self.ai_toggle.style().polish(self.ai_toggle)
+        self.ai_toggle.setText("AI-ретушь готова" if self.ai_requested else "Запустить AI-ретушь")
         self.ai_toggle.setEnabled(False)
+        self.render()
         self.show_mask = False
         self.compare_button.setChecked(True)
         self.export_button.setEnabled(True)
@@ -983,22 +1247,19 @@ class HumanProWindow(QMainWindow):
                 str(path), 100 if ai_result is not None else -1,
                 "Готово" if ai_result is not None else "",
             )
+            self.ai_requested = self.preview_ai is not None
             self.ai_toggle.setEnabled(bool(np.any(self.preview_mask)))
+            self.ai_toggle.setProperty("applied", self.ai_requested)
+            self.ai_toggle.style().unpolish(self.ai_toggle)
+            self.ai_toggle.style().polish(self.ai_toggle)
+            self.ai_toggle.setText("AI-ретушь готова" if self.ai_requested else "Запустить AI-ретушь")
             self.body_toggle.setEnabled(self.preview_person_mask is not None)
-            self.compare_button.setEnabled(self.preview_ai is not None)
-            if self.preview_ai is not None:
-                self.render()
-                self.status.setText(f"AI-ретушь восстановлена • {path.name}")
-            elif np.any(self.preview_mask):
-                self.status.setText(f"Продолжаем AI-ретушь • {path.name}")
-                self._toggle_ai(True)
-            else:
-                self.status.setText(f"Лицо не обнаружено • {path.name}")
+            self.compare_button.setEnabled(True)
+            self.render()
+            self.status.setText("Обработка завершена")
             return
 
-        self.status.setText(
-            f"Анализ фото… {width:,} × {height:,} • {width * height / 1_000_000:.1f} Мп"
-        )
+        self.status.setText("Анализ фотографии…")
         # Never overlap face parsing with ABPN inference. The old AI
         # worker owns large image/mask arrays until it exits; queue only the
         # newest selected photo and start its analysis after QThread.finished.
@@ -1034,14 +1295,14 @@ class HumanProWindow(QMainWindow):
         self.preview_person_mask = None
         self._cache_preview_state()
         self.ai_toggle.setEnabled(bool(np.any(mask)))
+        self.ai_toggle.setText("Запустить AI-ретушь")
         self.body_toggle.setEnabled(False)
         self.compare_button.setEnabled(True)
+        self.render()
         if np.any(mask):
-            self.ai_toggle.setChecked(True)
-            self._toggle_ai(True)
-            self.status.setText("AI-ретушь запускается…")
+            self.status.setText("Фотография готова к обработке")
         else:
-            self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
+            self.status.setText("Фотография готова к обработке")
 
     def _body_mask_ready(self, generation: int, person_mask: np.ndarray) -> None:
         if generation != self.preview_generation:
@@ -1049,17 +1310,19 @@ class HumanProWindow(QMainWindow):
         self.preview_person_mask = person_mask
         self._cache_preview_state()
         self.body_toggle.setEnabled(True)
-        self.status.setText(f"Готово • {self.image_path.name if self.image_path else ''}")
+        self.status.setText("Фотография открыта")
 
     def _body_mask_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
             self.body_toggle.setEnabled(False)
-            self.status.setText(f"Ретушь лица готова • Body Reshape недоступен: {message}")
+            self.status.setText("Обработка завершена частично")
 
     def _preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
-            self.status.setText(f"Ошибка анализа: {message}")
-            QMessageBox.warning(self, "AP", message)
+            # Color grading is independent from face analysis and remains usable.
+            self.render()
+            self.ai_toggle.setEnabled(False)
+            self.status.setText("Не удалось выполнить анализ фотографии")
 
     def _cleanup_preview_workers(self) -> None:
         self.preview_workers = [worker for worker in self.preview_workers if worker.isRunning()]
@@ -1103,29 +1366,54 @@ class HumanProWindow(QMainWindow):
             self._toggle_ai(True)
 
     def _update_run_state(self) -> None:
+        selected_count = self._checked_photo_count()
+        self.run_button.setText(f"Экспорт отмеченных ({selected_count})")
         self.run_button.setEnabled(
-            bool(self.batch_files) and self.output_dir is not None and self.worker is None
+            selected_count > 0 and self.output_dir is not None
+            and self.worker is None and self.export_worker is None
         )
 
     def run_batch(self) -> None:
+        selected_files = self._checked_photo_paths()
         if (
-            not self.batch_files
+            not selected_files
             or self.output_dir is None
             or self.worker is not None
             or self.export_worker is not None
         ):
             return
+        selected_dir = QFileDialog.getExistingDirectory(
+            self, "Выберите папку для экспорта всех фото", str(self.output_dir or Path.home())
+        )
+        if not selected_dir:
+            return
+        self.output_dir = Path(selected_dir)
+        self.settings.setValue("export_directory", str(self.output_dir))
+        self.settings.sync()
+        self._save_current_photo_settings()
         self._quiesce_preview_workers()
         self._set_busy(True)
-        if self.image_path is not None:
-            self.photo_strengths[str(self.image_path.resolve())] = self.strength.value()
+        photo_lut_settings = {}
+        photo_tone_settings = {}
+        batch_photo_strengths = dict(self.photo_strengths)
+        for path in selected_files:
+            saved = self._get_photo_settings(path)
+            photo_lut_settings[str(path.resolve())] = (
+                saved.get("lut_id"), int(saved.get("lut_strength", 100))
+            )
+            photo_tone_settings[str(path.resolve())] = int(saved.get("temperature", 0))
+            batch_photo_strengths.setdefault(
+                str(path.resolve()), int(saved.get("retouch_strength", 80))
+            )
         self.worker = BatchWorker(
-            self.batch_files.copy(), self.output_dir, dict(self.photo_strengths),
-            self.preset_combo.currentData(),
+            selected_files, self.output_dir, batch_photo_strengths,
+            set(self.ai_enabled_paths), self.preset_combo.currentData(),
+            self.lut_strength.value(), photo_lut_settings, photo_tone_settings,
         )
         self.export_progress.setRange(0, 1000)
         self.export_progress.setValue(0)
         self.export_progress.setFormat("Экспорт всех фото • %v/%m")
+        self.export_progress.show()
         self.worker.progress.connect(self._batch_progress)
         self.worker.photo_progress.connect(self._batch_photo_progress)
         self.worker.finished_ok.connect(self._batch_finished)
@@ -1136,7 +1424,7 @@ class HumanProWindow(QMainWindow):
         self.export_progress.setRange(0, 1000)
         self.export_progress.setValue(round(done / max(1, total) * 1000))
         self.export_progress.setFormat(f"Экспорт всех фото • {done}/{total} • %p%")
-        self.status.setText(f"Пакетная обработка: {done}/{total} • {filename}")
+        self.status.setText("Обработка фотографий…")
 
     def _batch_photo_progress(self, filename: str, value: int, status: str) -> None:
         self.queue.set_photo_progress(filename, value, status)
@@ -1156,12 +1444,14 @@ class HumanProWindow(QMainWindow):
     def _batch_finished(self, succeeded: int, failed: int, state: str) -> None:
         if state == "completed":
             self.export_progress.setValue(self.export_progress.maximum())
-        self.export_progress.setFormat(f"Экспорт {state} • успешно {succeeded}, ошибок {failed}")
+        self.export_progress.setFormat("Экспорт завершён" if state == "completed" else "Есть ошибки")
         self.status.setText(
-            f"Пакет {state}: успешно {succeeded}, ошибок {failed} • {self.output_dir}"
+            "Обработка завершена" if state == "completed"
+            else "Обработка завершена с ошибками"
         )
 
     def _batch_worker_finished(self) -> None:
+        self.export_progress.hide()
         self.worker = None
         self._set_busy(False)
         self._resume_current_preview()
@@ -1173,8 +1463,9 @@ class HumanProWindow(QMainWindow):
             button.setEnabled(not busy)
         self.queue.setEnabled(not busy)
         self.preset_combo.setEnabled(not busy and self.original is not None)
+        self.lut_strength.setEnabled(not busy and self.original is not None)
         self.run_button.setEnabled(
-            not busy and bool(self.batch_files) and self.output_dir is not None
+            not busy and self._checked_photo_count() > 0 and self.output_dir is not None
         )
 
     def open_image(self) -> None:
@@ -1208,16 +1499,20 @@ class HumanProWindow(QMainWindow):
             return
         super().keyPressEvent(event)
 
-    def _toggle_ai(self, enabled: bool) -> None:
-        if not enabled:
-            self.ai_toggle.blockSignals(True)
-            self.ai_toggle.setChecked(True)
-            self.ai_toggle.blockSignals(False)
-            self.render()
-            return
+    def _toggle_ai(self, enabled: bool = True) -> None:
         if self.preview_original is None or self.preview_mask is None:
-            self.status.setText("Сначала дождитесь анализа фотографии.")
+            self.status.setText("Дождитесь завершения анализа фотографии.")
             return
+        if not self.preview_boxes or not np.any(self.preview_mask):
+            self.status.setText("Фотография готова к обработке")
+            return
+        self.ai_requested = True
+        self.ai_toggle.setProperty("applied", False)
+        self.ai_toggle.style().unpolish(self.ai_toggle)
+        self.ai_toggle.style().polish(self.ai_toggle)
+        if self.image_path is not None:
+            self.ai_enabled_paths.add(str(self.image_path.resolve()))
+        self.ai_toggle.setEnabled(False)
         if self.ai_worker is not None and self.ai_worker.isRunning():
             if self.ai_worker.generation != self.preview_generation:
                 self.pending_ai_generation = self.preview_generation
@@ -1242,6 +1537,8 @@ class HumanProWindow(QMainWindow):
         if self.pending_preview is not None:
             self._cleanup_preview_workers()
             return
+        # A queued run exists only when the user explicitly pressed the
+        # AI button for the newly selected photo while the previous job ran.
         if (
             pending_generation == self.preview_generation
             and self.preview_mask is not None
@@ -1262,56 +1559,115 @@ class HumanProWindow(QMainWindow):
         if generation != self.preview_generation:
             return
         self.preview_ai = result
+        self.ai_requested = True
+        self.ai_toggle.setEnabled(True)
+        self.ai_toggle.setText("AI-ретушь готова")
+        self.ai_toggle.setProperty("applied", True)
+        self.ai_toggle.style().unpolish(self.ai_toggle)
+        self.ai_toggle.style().polish(self.ai_toggle)
+        self._save_current_photo_settings()
         if self.image_path is not None:
             self.queue.set_photo_progress(str(self.image_path), 100, "Готово")
         self._cache_preview_state()
         self.preview.processed_border = True
         self.preview.update()
         self.render()
-        diagnostics = runtime_diagnostics()
-        self.status.setText("AI • ABPN LiteRT • обработка завершена")
-        self.status.setToolTip(
-            "ONNX-провайдеры (для BiSeNet): "
-            + ", ".join(diagnostics["available_providers"])
-            + "\\nПамять процесса (МБ): "
-            + str(diagnostics["process_memory_mb"] or "недоступно")
-            + "\\nПоследние времена инференса (с): "
-            + ", ".join(map(str, diagnostics["recent_inference_seconds"]))
-            + ("\\nОшибки DirectML: " + "; ".join(diagnostics["fallback_errors"])
-               if diagnostics["fallback_errors"] else "")
-        )
+        self.status.setText("Обработка завершена")
+        self.status.setToolTip("")
 
     def _ai_preview_failed(self, generation: int, message: str) -> None:
         if generation == self.preview_generation:
-            # AI mode is mandatory; keep the control enabled and checked even
-            # when inference fails so the UI never suggests a blur fallback.
-            self.ai_toggle.blockSignals(True)
-            self.ai_toggle.setChecked(True)
-            self.ai_toggle.blockSignals(False)
+            self.ai_requested = False
+            self.ai_toggle.setEnabled(bool(self.preview_boxes))
+            self.ai_toggle.setText("Повторить AI-ретушь")
+            self.ai_toggle.setProperty("applied", False)
+            self.ai_toggle.style().unpolish(self.ai_toggle)
+            self.ai_toggle.style().polish(self.ai_toggle)
+            self._save_current_photo_settings()
             if self.image_path is not None:
                 self.queue.set_photo_progress(str(self.image_path), -1, message)
             self.preview.processed_border = False
             self.preview.update()
-            self.status.setText(f"AI недоступен: {message}")
+            self.status.setText("Не удалось выполнить обработку")
             QMessageBox.warning(self, "AI", message)
+
+    def _photo_settings_key(self, path: Path) -> str:
+        digest = hashlib.sha256(str(path.resolve()).encode("utf-8")).hexdigest()
+        return f"photos/{digest}"
+
+    def _get_photo_settings(self, path: Path) -> dict[str, object]:
+        value = self.settings.value(self._photo_settings_key(path), {})
+        return dict(value) if isinstance(value, dict) else {}
+
+    def _save_current_photo_settings(self) -> None:
+        if self.image_path is None:
+            return
+        path_key = str(self.image_path.resolve())
+        self.photo_strengths[path_key] = self.strength.value()
+        self.settings.setValue(self._photo_settings_key(self.image_path), {
+            "retouch_strength": self.strength.value(),
+            "lut_id": self.preset_combo.currentData(),
+            "lut_strength": self.lut_strength.value(),
+            "temperature": self.temperature_slider.value(),
+        })
+        self.settings.sync()
 
     def _strength_changed(self, value: int) -> None:
         if self.image_path is not None:
             self.photo_strengths[str(self.image_path.resolve())] = value
+        self._save_current_photo_settings()
+        self._schedule_render()
+
+    def _lut_strength_changed(self, value: int) -> None:
+        self._save_current_photo_settings()
+        self._schedule_render()
+
+    def _preset_changed(self, *_: object) -> None:
+        self._save_current_photo_settings()
         self._schedule_render()
 
     def _schedule_render(self, *_: object) -> None:
         self.preview_timer.start()
 
+    def _reload_lut_presets(self, selected_id: str | None = None) -> None:
+        current = selected_id if selected_id is not None else self.preset_combo.currentData()
+        self.preset_combo.blockSignals(True)
+        self.preset_combo.clear()
+        self.preset_combo.addItem("Без LUT", None)
+        for group_name, presets in list_lut_groups():
+            self.preset_combo.addItem(f"— {group_name} —", None)
+            header_index = self.preset_combo.count() - 1
+            header_item = self.preset_combo.model().item(header_index)
+            if header_item is not None:
+                header_item.setEnabled(False)
+            for lut_id, lut_name in presets:
+                self.preset_combo.addItem(lut_name, lut_id)
+        index = self.preset_combo.findData(current)
+        self.preset_combo.setCurrentIndex(max(index, 0))
+        self.preset_combo.blockSignals(False)
+
+    def import_lut_dialog(self) -> None:
+        filename, _ = QFileDialog.getOpenFileName(self, "Добавить пользовательский LUT", "", "3D LUT (*.cube);;Все файлы (*)")
+        if not filename:
+            return
+        try:
+            lut_id = import_lut(filename)
+            self._reload_lut_presets(lut_id)
+            if self.original is not None:
+                self.render()
+            self.status.setText("Цветовой профиль добавлен")
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Не удалось добавить LUT", str(exc))
+
     def render(self, *_: object) -> None:
         if self.preview_original is None:
             return
-        if self.preview_mask is None or self.preview_ai is None:
-            return
-        self.preview_result = blend_masked_preview(
-            self.preview_original, self.preview_ai, self.preview_mask,
-            self.strength.value(),
-        )
+        self.preview_result = self.preview_original.copy()
+        if self.preview_mask is not None and self.preview_ai is not None:
+            self.preview_result = blend_masked_preview(
+                self.preview_original, self.preview_ai, self.preview_mask,
+                self.strength.value(),
+            )
         if self.body_operations and self.preview_person_mask is not None:
             self.preview_result = apply_body_warp(
                 self.preview_result, self.preview_person_mask, self.body_operations,
@@ -1321,12 +1677,15 @@ class HumanProWindow(QMainWindow):
         preset_id = self.preset_combo.currentData()
         if preset_id:
             try:
-                self.preview_result = apply_agx_preset(self.preview_result, preset_id)
-            except (OSError, RuntimeError, ValueError) as exc:
-                self.status.setText(f"Цветовой движок AgX: {exc}")
+                self.preview_result = apply_color_lut(
+                    self.preview_result, preset_id, self.lut_strength.value()
+                )
+            except (OSError, RuntimeError, ValueError):
+                self.status.setText("Не удалось применить цветовой профиль")
+        self.preview_result = apply_white_balance(self.preview_result, self.temperature_slider.value())
         self._show(self.preview_original if self.show_original else self.preview_result)
-        if not np.any(self.preview_mask):
-            self.status.setText("Лицо не обнаружено • проверьте фото или освещение")
+        if self.preview_mask is not None and not np.any(self.preview_mask):
+            self.status.setText("Фотография готова к обработке")
 
     def _show(self, image: np.ndarray) -> None:
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
@@ -1354,12 +1713,14 @@ class HumanProWindow(QMainWindow):
         filename, selected_filter = QFileDialog.getSaveFileName(
             self, "Экспорт фото",
             str(self.image_path.with_name(f"{self.image_path.stem}_AP.jpg")),
-            "JPEG (*.jpg *.jpeg);;PNG (*.png);;TIFF (*.tif *.tiff)"
+            "JPEG (*.jpg *.jpeg);;TIFF (*.tif *.tiff)"
         )
         if not filename:
             return
         if not Path(filename).suffix:
-            filename += ".jpg" if "JPEG" in selected_filter else (".tif" if "TIFF" in selected_filter else ".png")
+            filename += ".jpg" if "JPEG" in selected_filter else ".tif"
+        elif Path(filename).suffix.lower() not in {".jpg", ".jpeg", ".tif", ".tiff"}:
+            filename = str(Path(filename).with_suffix(".jpg" if "JPEG" in selected_filter else ".tif"))
 
         self._quiesce_preview_workers()
         self.open_button.setEnabled(False)
@@ -1367,13 +1728,14 @@ class HumanProWindow(QMainWindow):
         self.export_button.setEnabled(False)
         self.run_button.setEnabled(False)
         self.strength.setEnabled(False)
+        self.lut_strength.setEnabled(False)
         self.ai_toggle.setEnabled(False)
         self.body_toggle.setEnabled(False)
         self.body_strength.setEnabled(False)
         self.lock_background.setEnabled(False)
         self.body_undo_button.setEnabled(False)
         self.body_clear_button.setEnabled(False)
-        self.status.setText("Экспорт исходного разрешения в фоновом потоке…")
+        self.status.setText("Сохранение фотографии…")
         self.export_worker = ExportWorker(
             self.original,
             Path(filename),
@@ -1381,9 +1743,13 @@ class HumanProWindow(QMainWindow):
             [dict(operation) for operation in self.body_operations],
             self.lock_background.isChecked(),
             self.preset_combo.currentData(),
+            str(self.image_path.resolve()) in self.ai_enabled_paths,
+            self.lut_strength.value(),
+            self.temperature_slider.value(),
         )
         self.export_progress.setValue(0)
         self.export_progress.setFormat("%p% • подготовка")
+        self.export_progress.show()
         self.export_worker.progress.connect(self._single_export_progress)
         self.export_worker.finished_ok.connect(self._export_succeeded)
         self.export_worker.failed.connect(self._export_failed)
@@ -1395,6 +1761,7 @@ class HumanProWindow(QMainWindow):
         self.export_progress.setFormat(f"%p% • {message}")
 
     def _export_worker_finished(self) -> None:
+        self.export_progress.hide()
         self.export_worker = None
         self._finish_export_ui()
         self._resume_current_preview()
@@ -1405,7 +1772,8 @@ class HumanProWindow(QMainWindow):
         self.export_button.setEnabled(self.original is not None)
         self.preset_combo.setEnabled(self.original is not None)
         self.strength.setEnabled(True)
-        self.ai_toggle.setEnabled(True)
+        self.ai_toggle.setEnabled(bool(self.preview_boxes))
+        self.lut_strength.setEnabled(True)
         self._update_run_state()
         body_available = self.preview_person_mask is not None
         self.body_toggle.setEnabled(body_available)
@@ -1416,11 +1784,11 @@ class HumanProWindow(QMainWindow):
         self.body_clear_button.setEnabled(body_enabled and bool(self.body_operations))
 
     def _export_succeeded(self, message: str) -> None:
-        self.status.setText(message)
+        self.status.setText("Фотография сохранена")
 
     def _export_failed(self, message: str) -> None:
         self.export_progress.setFormat("Ошибка экспорта")
-        self.status.setText(f"Ошибка экспорта: {message}")
+        self.status.setText("Не удалось сохранить фотографию")
         QMessageBox.warning(self, "Auto-Portraits", message)
 
     def _setup_tray_icon(self) -> None:
@@ -1489,13 +1857,16 @@ def _face_runtime_self_test() -> int:
                 f"Unexpected face-mask output: shape={mask.shape}, dtype={mask.dtype}"
             )
         report.write_text(
-            f"OK\\nmodel={model_path}\\nprobe={mask.shape[1]}x{mask.shape[0]}",
+            f"OK\
+model={model_path}\
+probe={mask.shape[1]}x{mask.shape[0]}",
             encoding="utf-8",
         )
         return 0
     except (RuntimeError, OSError, ValueError, ImportError, cv2.error) as exc:
         report.write_text(
-            f"FAILED\\n{type(exc).__name__}: {exc}",
+            f"FAILED\
+{type(exc).__name__}: {exc}",
             encoding="utf-8",
         )
         return 21
@@ -1522,12 +1893,15 @@ def _abpn_runtime_self_test() -> int:
         if not np.isfinite(output).all():
             raise RuntimeError("ABPN output contains NaN/Inf")
         report.write_text(
-            f"OK\\nshape={output.shape}\\nmodels=ABPN smoothing + blemish detector",
+            f"OK\
+shape={output.shape}\
+models=ABPN smoothing + blemish detector",
             encoding="utf-8",
         )
         return 0
     except (RuntimeError, OSError, ValueError, ImportError, cv2.error) as exc:
-        report.write_text(f"FAILED\\n{type(exc).__name__}: {exc}", encoding="utf-8")
+        report.write_text(f"FAILED\
+{type(exc).__name__}: {exc}", encoding="utf-8")
         return 22
 
 

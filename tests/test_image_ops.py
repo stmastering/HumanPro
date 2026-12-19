@@ -3,6 +3,10 @@ import pytest
 
 from humanpro.image_ops import soften_image
 
+# Load NumPy's random submodule during test collection, before Qt initializes.
+# Its lazy import can trigger cyclic garbage collection while Qt wrappers are live.
+_random = np.random
+
 
 def test_zero_strength_is_identity_copy():
     image = np.full((32, 32, 3), 127, dtype=np.uint8)
@@ -12,7 +16,7 @@ def test_zero_strength_is_identity_copy():
 
 
 def test_strength_returns_valid_image():
-    image = np.random.default_rng(4).integers(0, 256, (48, 64, 3), dtype=np.uint8)
+    image = _random.default_rng(4).integers(0, 256, (48, 64, 3), dtype=np.uint8)
     result = soften_image(image, 50)
     assert result.shape == image.shape
     assert result.dtype == np.uint8
@@ -20,7 +24,7 @@ def test_strength_returns_valid_image():
 
 
 def test_tiled_processing_matches_single_tile_result():
-    image = np.random.default_rng(12).integers(0, 256, (180, 210, 3), dtype=np.uint8)
+    image = _random.default_rng(12).integers(0, 256, (180, 210, 3), dtype=np.uint8)
     tiled = soften_image(image, 35, tile_size=64)
     reference = soften_image(image, 35, tile_size=512)
     assert np.max(np.abs(tiled.astype(np.int16) - reference.astype(np.int16))) <= 1
@@ -44,14 +48,14 @@ def test_rejects_too_small_tiles():
 
 
 def test_zero_mask_preserves_original_exactly():
-    image = np.random.default_rng(21).integers(0, 256, (96, 112, 3), dtype=np.uint8)
+    image = _random.default_rng(21).integers(0, 256, (96, 112, 3), dtype=np.uint8)
     mask = np.zeros(image.shape[:2], dtype=np.uint8)
     result = soften_image(image, 75, mask=mask)
     assert np.array_equal(result, image)
 
 
 def test_full_mask_matches_unmasked_softening():
-    image = np.random.default_rng(22).integers(0, 256, (96, 112, 3), dtype=np.uint8)
+    image = _random.default_rng(22).integers(0, 256, (96, 112, 3), dtype=np.uint8)
     mask = np.full(image.shape[:2], 255, dtype=np.uint8)
     masked = soften_image(image, 45, mask=mask)
     baseline = soften_image(image, 45)
@@ -97,7 +101,7 @@ def test_blend_masked_preview_strength_zero_is_identity():
 def test_preview_strength_is_applied_once_to_full_filtered_image():
     from humanpro.image_ops import blend_masked_preview
 
-    image = np.random.default_rng(42).integers(
+    image = _random.default_rng(42).integers(
         0, 256, (96, 96, 3), dtype=np.uint8
     )
     filtered = soften_image(image, 100)
@@ -148,8 +152,8 @@ def test_overlay_mask_film_validates_mask_shape():
 def test_tiled_retouch_matches_full_frame_reference():
     from humanpro.image_ops import blend_masked_preview, retouch_image_tiled
 
-    image = np.random.default_rng(77).integers(0, 256, (180, 210, 3), dtype=np.uint8)
-    mask = np.random.default_rng(78).integers(0, 256, image.shape[:2], dtype=np.uint8)
+    image = _random.default_rng(77).integers(0, 256, (180, 210, 3), dtype=np.uint8)
+    mask = _random.default_rng(78).integers(0, 256, image.shape[:2], dtype=np.uint8)
     expected = blend_masked_preview(image, soften_image(image, 100), mask, 63)
     actual = retouch_image_tiled(image, mask, 63, tile_size=64)
     assert np.max(np.abs(actual.astype(np.int16) - expected.astype(np.int16))) <= 1
@@ -158,7 +162,7 @@ def test_tiled_retouch_matches_full_frame_reference():
 def test_tiled_retouch_zero_strength_is_identity():
     from humanpro.image_ops import retouch_image_tiled
 
-    image = np.random.default_rng(79).integers(0, 256, (40, 50, 3), dtype=np.uint8)
+    image = _random.default_rng(79).integers(0, 256, (40, 50, 3), dtype=np.uint8)
     mask = np.full(image.shape[:2], 255, dtype=np.uint8)
     assert np.array_equal(retouch_image_tiled(image, mask, 0), image)
 
