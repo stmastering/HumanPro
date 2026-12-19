@@ -1587,11 +1587,7 @@ class HumanProWindow(QMainWindow):
         super().keyPressEvent(event)
 
     def _run_ai_action(self) -> None:
-        selected = self._checked_photo_paths()
-        if selected:
-            # BatchWorker performs AI for every checked photo during export.
-            self.run_batch({str(path.resolve()) for path in selected})
-            return
+        # AI retouch is preview-only; exporting is handled by the explicit export buttons.
         self._toggle_ai(True)
 
     def _toggle_ai(self, enabled: bool = True) -> None:
