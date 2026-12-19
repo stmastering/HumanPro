@@ -1663,6 +1663,8 @@ class HumanProWindow(QMainWindow):
         self.preview.processed_border = True
         self.preview.update()
         self.render()
+        # Show the completed retouch immediately and sync the До/После toggle.
+        self._set_compare_view(False)
         diagnostics = runtime_diagnostics()
         self.status.setText("AI • ABPN LiteRT • обработка завершена")
         self.status.setToolTip(
