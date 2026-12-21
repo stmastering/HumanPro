@@ -3,7 +3,7 @@
 //! The source image is never modified. Each render is derived from the original
 //! pixels and a versionable settings value.
 
-use image::RgbaImage;
+use image::{GrayImage, RgbImage, RgbaImage};
 use rayon::prelude::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -56,6 +56,130 @@ pub fn process_rgba8(source: &RgbaImage, settings: EditSettings) -> RgbaImage {
         });
 
     output
+}
+
+
+/// Square crop geometry used by the legacy face-retouch pipeline.
+///
+/// Landmark coordinates are normalized to the original image dimensions.
+/// The returned rectangle may extend beyond the image; use `clipped` to
+/// obtain the source intersection and the replicate-padding amounts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FaceCropGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub side: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClippedFaceCrop {
+    pub source_x: u32,
+    pub source_y: u32,
+    pub source_width: u32,
+    pub source_height: u32,
+    pub pad_left: u32,
+    pub pad_top: u32,
+    pub pad_right: u32,
+    pub pad_bottom: u32,
+}
+
+impl FaceCropGeometry {
+    /// Match the control implementation's 1.42×/1.58× square face crop
+    /// and its downward 0.16× face-height center offset.
+    pub fn from_normalized_landmarks(
+        points: &[(f32, f32)],
+        image_width: u32,
+        image_height: u32,
+    ) -> Option<Self> {
+        if points.is_empty() || image_width == 0 || image_height == 0 {
+            return None;
+        }
+        if points.iter().any(|(x, y)| !x.is_finite() || !y.is_finite()) {
+            return None;
+        }
+        let mut left = f64::INFINITY;
+        let mut top = f64::INFINITY;
+        let mut right = f64::NEG_INFINITY;
+        let mut bottom = f64::NEG_INFINITY;
+        for &(x, y) in points {
+            left = left.min(f64::from(x) * f64::from(image_width));
+            right = right.max(f64::from(x) * f64::from(image_width));
+            top = top.min(f64::from(y) * f64::from(image_height));
+            bottom = bottom.max(f64::from(y) * f64::from(image_height));
+        }
+        let face_width = (right - left).max(2.0);
+        let face_height = (bottom - top).max(2.0);
+        let side = (face_width * 1.42).max(face_height * 1.58).round_ties_even().max(2.0) as u32;
+        let center_x = (left + right) * 0.5;
+        let center_y = (top + bottom) * 0.5 + face_height * 0.16;
+        let x = (center_x - f64::from(side) * 0.5).round_ties_even() as i32;
+        let y = (center_y - f64::from(side) * 0.5).round_ties_even() as i32;
+        Some(Self { x, y, side })
+    }
+
+    /// Intersect this square with the image and report edge-replication padding.
+    pub fn clipped(self, image_width: u32, image_height: u32) -> Option<ClippedFaceCrop> {
+        if image_width == 0 || image_height == 0 || self.side == 0 {
+            return None;
+        }
+        let x0 = i64::from(self.x);
+        let y0 = i64::from(self.y);
+        let x1 = x0 + i64::from(self.side);
+        let y1 = y0 + i64::from(self.side);
+        let sx0 = x0.max(0).min(i64::from(image_width));
+        let sy0 = y0.max(0).min(i64::from(image_height));
+        let sx1 = x1.max(0).min(i64::from(image_width));
+        let sy1 = y1.max(0).min(i64::from(image_height));
+        if sx1 <= sx0 || sy1 <= sy0 {
+            return None;
+        }
+        Some(ClippedFaceCrop {
+            source_x: sx0 as u32,
+            source_y: sy0 as u32,
+            source_width: (sx1 - sx0) as u32,
+            source_height: (sy1 - sy0) as u32,
+            pad_left: (sx0 - x0).max(0) as u32,
+            pad_top: (sy0 - y0).max(0) as u32,
+            pad_right: (x1 - sx1).max(0) as u32,
+            pad_bottom: (y1 - sy1).max(0) as u32,
+        })
+    }
+}
+
+/// Composite an already-generated RGB face crop through a grayscale skin mask.
+/// Alpha from the original RGBA image is preserved exactly. Mask feathering and
+/// semantic protection are intentionally performed upstream, as in the control
+/// pipeline; this function does not invent or widen the mask.
+pub fn composite_masked_rgb(
+    source: &RgbaImage,
+    generated: &RgbImage,
+    mask: &GrayImage,
+    strength: f32,
+) -> Option<RgbaImage> {
+    if source.dimensions() != generated.dimensions()
+        || source.dimensions() != mask.dimensions()
+    {
+        return None;
+    }
+    let amount = if strength.is_finite() { strength.clamp(0.0, 1.0) } else { 0.0 };
+    let mut output = source.clone();
+    for (dst, original, retouched, coverage) in output
+        .pixels_mut()
+        .zip(source.pixels())
+        .zip(generated.pixels())
+        .zip(mask.pixels())
+        .map(|(((dst, original), retouched), coverage)| (dst, original, retouched, coverage))
+    {
+        let alpha = f32::from(coverage[0]) / 255.0 * amount;
+        for channel in 0..3 {
+            dst[channel] = (f32::from(original[channel]) * (1.0 - alpha)
+                + f32::from(retouched[channel]) * alpha)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+        }
+        dst[3] = original[3];
+    }
+    Some(output)
 }
 
 fn finite_or(value: f32, fallback: f32) -> f32 {
