@@ -203,7 +203,6 @@ pub fn extract_face_crop_replicate(
     }))
 }
 
-
 /// Apply the legacy ABPN quadratic blend to a crop-sized RGB source and
 /// a normalized (0..1) model output. Resizing the model input/output remains
 /// the runtime adapter's responsibility so interpolation can match OpenCV.
@@ -230,9 +229,8 @@ pub fn abpn_quadratic_blend(
                 return None;
             }
             let mg = ((model - 0.5) * degree + 0.5).clamp(0.0, 1.0);
-            let value = ((1.0 - 2.0 * mg) * original * original
-                + 2.0 * mg * original)
-                .clamp(0.0, 1.0);
+            let value =
+                ((1.0 - 2.0 * mg) * original * original + 2.0 * mg * original).clamp(0.0, 1.0);
             dst[channel] = (f64::from(value) * 255.0).round_ties_even() as u8;
         }
     }
@@ -354,18 +352,17 @@ mod tests {
         assert_eq!(*crop.get_pixel(3, 3), image::Rgba([100, 100, 0, 255]));
     }
 
-
     #[test]
     fn abpn_quadratic_blend_matches_strength_one_endpoints() {
         let source = RgbImage::from_pixel(1, 1, image::Rgb([128, 64, 32]));
-        let neutral = abpn_quadratic_blend(&source, &[[0.5, 0.5, 0.5]], 1.0)
-            .expect("valid model output");
+        let neutral =
+            abpn_quadratic_blend(&source, &[[0.5, 0.5, 0.5]], 1.0).expect("valid model output");
         assert_eq!(*neutral.get_pixel(0, 0), image::Rgb([128, 64, 32]));
-        let high = abpn_quadratic_blend(&source, &[[1.0, 1.0, 1.0]], 1.0)
-            .expect("valid model output");
+        let high =
+            abpn_quadratic_blend(&source, &[[1.0, 1.0, 1.0]], 1.0).expect("valid model output");
         assert_eq!(*high.get_pixel(0, 0), image::Rgb([192, 112, 60]));
-        let low = abpn_quadratic_blend(&source, &[[0.0, 0.0, 0.0]], 1.0)
-            .expect("valid model output");
+        let low =
+            abpn_quadratic_blend(&source, &[[0.0, 0.0, 0.0]], 1.0).expect("valid model output");
         assert_eq!(*low.get_pixel(0, 0), image::Rgb([64, 16, 4]));
     }
 
