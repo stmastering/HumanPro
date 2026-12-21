@@ -163,12 +163,11 @@ pub fn composite_masked_rgb(
     }
     let amount = if strength.is_finite() { strength.clamp(0.0, 1.0) } else { 0.0 };
     let mut output = source.clone();
-    for (dst, original, retouched, coverage) in output
+    for (((dst, original), retouched), coverage) in output
         .pixels_mut()
         .zip(source.pixels())
         .zip(generated.pixels())
         .zip(mask.pixels())
-        .map(|(((dst, original), retouched), coverage)| (dst, original, retouched, coverage))
     {
         let alpha = f32::from(coverage[0]) / 255.0 * amount;
         for channel in 0..3 {
@@ -210,6 +209,54 @@ fn linear_to_srgb(value: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn face_crop_geometry_matches_control_scaling_and_offset() {
+        let crop = FaceCropGeometry::from_normalized_landmarks(
+            &[(0.25, 0.20), (0.75, 0.80)],
+            1000,
+            1000,
+        )
+        .expect("valid landmarks");
+        assert_eq!(crop.side, 948);
+        assert_eq!(crop.x, 26);
+        assert_eq!(crop.y, 122);
+    }
+
+    #[test]
+    fn face_crop_reports_replicate_padding_at_image_edges() {
+        let crop = FaceCropGeometry { x: -12, y: 8, side: 40 };
+        let clipped = crop.clipped(100, 100).expect("intersects image");
+        assert_eq!(clipped.source_x, 0);
+        assert_eq!(clipped.source_y, 8);
+        assert_eq!(clipped.source_width, 28);
+        assert_eq!(clipped.source_height, 40);
+        assert_eq!(clipped.pad_left, 12);
+        assert_eq!(clipped.pad_top, 0);
+        assert_eq!(clipped.pad_right, 0);
+        assert_eq!(clipped.pad_bottom, 0);
+    }
+
+    #[test]
+    fn masked_compositing_preserves_unmasked_pixels_and_alpha() {
+        let source = RgbaImage::from_pixel(2, 1, image::Rgba([20, 40, 60, 73]));
+        let generated = RgbImage::from_pixel(2, 1, image::Rgb([220, 200, 180]));
+        let mut mask = GrayImage::new(2, 1);
+        mask.put_pixel(0, 0, image::Luma([0]));
+        mask.put_pixel(1, 0, image::Luma([255]));
+        let output = composite_masked_rgb(&source, &generated, &mask, 1.0)
+            .expect("matching dimensions");
+        assert_eq!(*output.get_pixel(0, 0), image::Rgba([20, 40, 60, 73]));
+        assert_eq!(*output.get_pixel(1, 0), image::Rgba([220, 200, 180, 73]));
+    }
+
+    #[test]
+    fn mismatched_composite_dimensions_are_rejected() {
+        let source = RgbaImage::new(2, 2);
+        let generated = RgbImage::new(1, 2);
+        let mask = GrayImage::new(2, 2);
+        assert!(composite_masked_rgb(&source, &generated, &mask, 1.0).is_none());
+    }
 
     #[test]
     fn neutral_settings_are_pixel_exact() {
