@@ -149,6 +149,55 @@ impl FaceCropGeometry {
     }
 }
 
+
+/// ABPN inference crop geometry. Kept separate from the BiSeNet parsing crop:
+/// the control implementation uses different scale and vertical-offset factors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AbpnCropGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub side: u32,
+}
+
+impl AbpnCropGeometry {
+    /// Match ABPNRetouchEngine._square_box: 1.55× width, 1.72× height,
+    /// and a downward center offset of 0.12× face height.
+    pub fn from_face_box(face_box: (f32, f32, f32, f32)) -> Option<Self> {
+        let (left, top, right, bottom) = face_box;
+        if ![left, top, right, bottom].iter().all(|value| value.is_finite())
+            || right < left
+            || bottom < top
+        {
+            return None;
+        }
+        let face_width = (f64::from(right) - f64::from(left)).max(2.0);
+        let face_height = (f64::from(bottom) - f64::from(top)).max(2.0);
+        let side = (face_width * 1.55)
+            .max(face_height * 1.72)
+            .round_ties_even()
+            .max(8.0) as u32;
+        let center_x = (f64::from(left) + f64::from(right)) * 0.5;
+        let center_y = (f64::from(top) + f64::from(bottom)) * 0.5 + face_height * 0.12;
+        let x = (center_x - f64::from(side) * 0.5).round_ties_even() as i32;
+        let y = (center_y - f64::from(side) * 0.5).round_ties_even() as i32;
+        Some(Self { x, y, side })
+    }
+}
+
+/// Extract a square RGBA crop with OpenCV BORDER_REPLICATE edge semantics.
+pub fn extract_face_crop_replicate(source: &RgbaImage, x: i32, y: i32, side: u32) -> Option<RgbaImage> {
+    if source.width() == 0 || source.height() == 0 || side == 0 {
+        return None;
+    }
+    let max_x = i64::from(source.width()) - 1;
+    let max_y = i64::from(source.height()) - 1;
+    Some(RgbaImage::from_fn(side, side, |crop_x, crop_y| {
+        let source_x = (i64::from(x) + i64::from(crop_x)).clamp(0, max_x) as u32;
+        let source_y = (i64::from(y) + i64::from(crop_y)).clamp(0, max_y) as u32;
+        *source.get_pixel(source_x, source_y)
+    }))
+}
+
 /// Composite an already-generated RGB face crop through a grayscale skin mask.
 /// Alpha from the original RGBA image is preserved exactly. Mask feathering and
 /// semantic protection are intentionally performed upstream, as in the control
@@ -241,6 +290,28 @@ mod tests {
         assert_eq!(clipped.pad_top, 0);
         assert_eq!(clipped.pad_right, 0);
         assert_eq!(clipped.pad_bottom, 0);
+    }
+
+
+    #[test]
+    fn abpn_crop_geometry_matches_legacy_distinct_scaling() {
+        let crop = AbpnCropGeometry::from_face_box((100.0, 100.0, 300.0, 400.0))
+            .expect("valid face box");
+        assert_eq!(crop.side, 516);
+        assert_eq!(crop.x, -58);
+        assert_eq!(crop.y, 26);
+    }
+
+    #[test]
+    fn face_crop_extraction_replicates_all_four_edges() {
+        let source = RgbaImage::from_fn(2, 2, |x, y| {
+            image::Rgba([x as u8 * 100, y as u8 * 100, 0, 255])
+        });
+        let crop = extract_face_crop_replicate(&source, -1, -1, 4).expect("non-empty source");
+        assert_eq!(*crop.get_pixel(0, 0), image::Rgba([0, 0, 0, 255]));
+        assert_eq!(*crop.get_pixel(3, 0), image::Rgba([100, 0, 0, 255]));
+        assert_eq!(*crop.get_pixel(0, 3), image::Rgba([0, 100, 0, 255]));
+        assert_eq!(*crop.get_pixel(3, 3), image::Rgba([100, 100, 0, 255]));
     }
 
     #[test]
