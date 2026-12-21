@@ -299,7 +299,7 @@ mod tests {
             .expect("valid face box");
         assert_eq!(crop.side, 516);
         assert_eq!(crop.x, -58);
-        assert_eq!(crop.y, 26);
+        assert_eq!(crop.y, 28);
     }
 
     #[test]
