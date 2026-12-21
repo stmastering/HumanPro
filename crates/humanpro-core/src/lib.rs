@@ -109,7 +109,10 @@ impl FaceCropGeometry {
         }
         let face_width = (right - left).max(2.0);
         let face_height = (bottom - top).max(2.0);
-        let side = (face_width * 1.42).max(face_height * 1.58).round_ties_even().max(2.0) as u32;
+        let side = (face_width * 1.42)
+            .max(face_height * 1.58)
+            .round_ties_even()
+            .max(2.0) as u32;
         let center_x = (left + right) * 0.5;
         let center_y = (top + bottom) * 0.5 + face_height * 0.16;
         let x = (center_x - f64::from(side) * 0.5).round_ties_even() as i32;
@@ -156,12 +159,14 @@ pub fn composite_masked_rgb(
     mask: &GrayImage,
     strength: f32,
 ) -> Option<RgbaImage> {
-    if source.dimensions() != generated.dimensions()
-        || source.dimensions() != mask.dimensions()
-    {
+    if source.dimensions() != generated.dimensions() || source.dimensions() != mask.dimensions() {
         return None;
     }
-    let amount = if strength.is_finite() { strength.clamp(0.0, 1.0) } else { 0.0 };
+    let amount = if strength.is_finite() {
+        strength.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let mut output = source.clone();
     for (((dst, original), retouched), coverage) in output
         .pixels_mut()
@@ -212,12 +217,9 @@ mod tests {
 
     #[test]
     fn face_crop_geometry_matches_control_scaling_and_offset() {
-        let crop = FaceCropGeometry::from_normalized_landmarks(
-            &[(0.25, 0.20), (0.75, 0.80)],
-            1000,
-            1000,
-        )
-        .expect("valid landmarks");
+        let crop =
+            FaceCropGeometry::from_normalized_landmarks(&[(0.25, 0.20), (0.75, 0.80)], 1000, 1000)
+                .expect("valid landmarks");
         assert_eq!(crop.side, 948);
         assert_eq!(crop.x, 26);
         assert_eq!(crop.y, 122);
@@ -225,7 +227,11 @@ mod tests {
 
     #[test]
     fn face_crop_reports_replicate_padding_at_image_edges() {
-        let crop = FaceCropGeometry { x: -12, y: 8, side: 40 };
+        let crop = FaceCropGeometry {
+            x: -12,
+            y: 8,
+            side: 40,
+        };
         let clipped = crop.clipped(100, 100).expect("intersects image");
         assert_eq!(clipped.source_x, 0);
         assert_eq!(clipped.source_y, 8);
@@ -244,8 +250,8 @@ mod tests {
         let mut mask = GrayImage::new(2, 1);
         mask.put_pixel(0, 0, image::Luma([0]));
         mask.put_pixel(1, 0, image::Luma([255]));
-        let output = composite_masked_rgb(&source, &generated, &mask, 1.0)
-            .expect("matching dimensions");
+        let output =
+            composite_masked_rgb(&source, &generated, &mask, 1.0).expect("matching dimensions");
         assert_eq!(*output.get_pixel(0, 0), image::Rgba([20, 40, 60, 73]));
         assert_eq!(*output.get_pixel(1, 0), image::Rgba([220, 200, 180, 73]));
     }
