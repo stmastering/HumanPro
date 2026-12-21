@@ -58,7 +58,6 @@ pub fn process_rgba8(source: &RgbaImage, settings: EditSettings) -> RgbaImage {
     output
 }
 
-
 /// Square crop geometry used by the legacy face-retouch pipeline.
 ///
 /// Landmark coordinates are normalized to the original image dimensions.
@@ -149,7 +148,6 @@ impl FaceCropGeometry {
     }
 }
 
-
 /// ABPN inference crop geometry. Kept separate from the BiSeNet parsing crop:
 /// the control implementation uses different scale and vertical-offset factors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,7 +162,9 @@ impl AbpnCropGeometry {
     /// and a downward center offset of 0.12× face height.
     pub fn from_face_box(face_box: (f32, f32, f32, f32)) -> Option<Self> {
         let (left, top, right, bottom) = face_box;
-        if ![left, top, right, bottom].iter().all(|value| value.is_finite())
+        if ![left, top, right, bottom]
+            .iter()
+            .all(|value| value.is_finite())
             || right < left
             || bottom < top
         {
@@ -185,7 +185,12 @@ impl AbpnCropGeometry {
 }
 
 /// Extract a square RGBA crop with OpenCV BORDER_REPLICATE edge semantics.
-pub fn extract_face_crop_replicate(source: &RgbaImage, x: i32, y: i32, side: u32) -> Option<RgbaImage> {
+pub fn extract_face_crop_replicate(
+    source: &RgbaImage,
+    x: i32,
+    y: i32,
+    side: u32,
+) -> Option<RgbaImage> {
     if source.width() == 0 || source.height() == 0 || side == 0 {
         return None;
     }
@@ -328,11 +333,10 @@ mod tests {
         assert_eq!(clipped.pad_bottom, 0);
     }
 
-
     #[test]
     fn abpn_crop_geometry_matches_legacy_distinct_scaling() {
-        let crop = AbpnCropGeometry::from_face_box((100.0, 100.0, 300.0, 400.0))
-            .expect("valid face box");
+        let crop =
+            AbpnCropGeometry::from_face_box((100.0, 100.0, 300.0, 400.0)).expect("valid face box");
         assert_eq!(crop.side, 516);
         assert_eq!(crop.x, -58);
         assert_eq!(crop.y, 28);
@@ -359,7 +363,7 @@ mod tests {
         assert_eq!(*neutral.get_pixel(0, 0), image::Rgb([128, 64, 32]));
         let high = abpn_quadratic_blend(&source, &[[1.0, 1.0, 1.0]], 1.0)
             .expect("valid model output");
-        assert_eq!(*high.get_pixel(0, 0), image::Rgb([128, 64, 32]));
+        assert_eq!(*high.get_pixel(0, 0), image::Rgb([192, 112, 60]));
         let low = abpn_quadratic_blend(&source, &[[0.0, 0.0, 0.0]], 1.0)
             .expect("valid model output");
         assert_eq!(*low.get_pixel(0, 0), image::Rgb([64, 16, 4]));
