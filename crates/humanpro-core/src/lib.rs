@@ -1,3 +1,5 @@
+pub mod linear;
+
 //! Deterministic, non-destructive raster processing primitives for HumanPro.
 //!
 //! The source image is never modified. Each render is derived from the original
@@ -61,7 +63,7 @@ pub fn process_rgba8(source: &RgbaImage, settings: EditSettings) -> RgbaImage {
 /// Square crop geometry used by the legacy face-retouch pipeline.
 ///
 /// Landmark coordinates are normalized to the original image dimensions.
-/// The returned rectangle may extend beyond the image; use `clipped` to
+/// The returned rectangle may extend beyond the image; use clipped to
 /// obtain the source intersection and the replicate-padding amounts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FaceCropGeometry {
