@@ -2,7 +2,9 @@ name: Rust Windows
 
 on:
   push:
-    branches: [feature/rust-native-rewrite]
+    branches:
+      - feature/rust-native-rewrite
+      - feature/hdr-linear-foundation
   pull_request:
     branches: [feature/rust-native-rewrite]
   workflow_dispatch:
